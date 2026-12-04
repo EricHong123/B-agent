@@ -388,13 +388,17 @@ route('GET', '/api/ops/codes', (q, res, body, doc, params, req) => {
 }, { needAuth: false })
 route('POST', '/api/ops/codes/generate', (q, res, body, doc, params, req) => {
   const me = opsAuth(req, res, 'codes')
-  if (me) json(res, 200, OPS.opsGenCodes(me.admin, body || {}))
+  if (!me) return
+  const r = OPS.opsGenCodes(me.admin, body || {})
+  // 参数非法 → 400（绝不静默替换为默认值：避免运营填 0 反而签发码）
+  json(res, r.ok ? 200 : 400, r)
 }, { needAuth: false })
 route('POST', '/api/ops/codes/revoke', (q, res, body, doc, params, req) => {
   const me = opsAuth(req, res, 'codes')
   if (!me) return
   const r = OPS.opsRevokeCode(me.admin, body?.code)
-  json(res, r.ok ? 200 : 404, r)
+  // 缺参/空码 → 400（客户端错误）；码不存在 → 404（资源不存在）
+  json(res, r.ok ? 200 : r.reason === 'bad_request' ? 400 : 404, r)
 }, { needAuth: false })
 route('GET', '/api/ops/admins', (q, res, body, doc, params, req) => {
   const me = opsAuth(req, res)

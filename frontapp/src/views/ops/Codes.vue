@@ -32,13 +32,21 @@ onMounted(() => { void load(1); void loadStats() })
 async function generate() {
   busy.value = true
   genMsg.value = ''
+  // 前端先拦一道：数量必须是 1–500 整数（服务端同样强校验，双保险）
+  if (!Number.isInteger(count.value) || count.value < 1 || count.value > 500) {
+    busy.value = false
+    genMsg.value = '❌ 数量需为 1–500 的整数'
+    return
+  }
   const r = await opsCall('/codes/generate', { method: 'POST', body: { count: count.value, days: days.value, channel: channel.value || 'ops', note: note.value } })
   busy.value = false
   if (r.ok) {
     lastCodes.value = r.data.codes || []
     genMsg.value = `✅ 已生成 ${lastCodes.value.length} 个（${r.data.days} 天有效）`
     load(1); void loadStats()
-  } else genMsg.value = '生成失败'
+  } else if (r.data?.reason === 'invalid_count') genMsg.value = `❌ ${r.data.message || '数量非法'}`
+  else if (r.data?.reason === 'invalid_days') genMsg.value = `❌ ${r.data.message || '天数非法'}`
+  else genMsg.value = `生成失败${r.status ? `（${r.status}）` : '（网络异常）'}`
 }
 
 async function revoke(code: string) {
@@ -83,7 +91,7 @@ const pages = () => (data.value ? Math.max(1, Math.ceil(data.value.total / data.
     <div class="ops-panel">
       <h3>批量生成</h3>
       <div class="ops-form">
-        <div class="ops-field"><label>数量（≤500）</label><input v-model.number="count" class="ops-input" type="number" min="1" max="500" style="width: 90px;"></div>
+        <div class="ops-field"><label>数量（≤500）</label><input v-model.number="count" class="ops-input" type="number" min="1" max="500" step="1" style="width: 90px;"></div>
         <div class="ops-field"><label>有效天数</label><input v-model.number="days" class="ops-input" type="number" min="1" style="width: 90px;"></div>
         <div class="ops-field"><label>渠道</label><input v-model="channel" class="ops-input" placeholder="如：直播间A"></div>
         <div class="ops-field"><label>备注</label><input v-model="note" class="ops-input" placeholder="选填"></div>

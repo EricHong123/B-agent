@@ -152,12 +152,20 @@ export function grantBadges(doc) {
 }
 
 /* ---- 幂等（镜像前端 dupCheck/dupMark，服务端权威版） ---- */
+// 幂等键缺失（undefined/空串）时必须跳过去重：
+// 原实现会把 undefined 本身当作键写入 processedRunIds，导致「所有不带幂等键的后续请求」
+// 都被判为重复并返回上一次调用的缓存响应——不同课题/商品的请求互相污染，
+// 客户端可能拿到别的请求的 accepted:true 结果。
 function dupCheck(doc, runId) {
-  return doc.processedRunIds.includes(runId) ? doc.runResults[runId] : null
+  const k = String(runId ?? '').trim()
+  if (!k) return null
+  return doc.processedRunIds.includes(k) ? doc.runResults[k] : null
 }
 function dupMark(doc, runId, res) {
-  doc.processedRunIds.push(runId)
-  doc.runResults[runId] = res
+  const k = String(runId ?? '').trim()
+  if (!k) return
+  doc.processedRunIds.push(k)
+  doc.runResults[k] = res
   while (doc.processedRunIds.length > 200) {
     const old = doc.processedRunIds.shift()
     delete doc.runResults[old]

@@ -231,9 +231,31 @@ function genCodeStr(existing) {
     if (!existing.has(code)) return code
   }
 }
+export const CODE_BATCH_MAX = 500
+export const CODE_DAYS_MAX = 3650
+
+/**
+ * 签发参数校验：显式拒绝而非静默替换。
+ * 原实现用 `parseInt(count) || 10` 会把 0 / 负数当成「未填」而签发默认 10 个——
+ * 运营填 0 反而凭空发码，属于会造成实际损失的缺陷，必须报错。
+ */
+export function validateCodeBatch({ count, days } = {}) {
+  const c = Number(count)
+  if (!Number.isInteger(c) || c < 1 || c > CODE_BATCH_MAX) {
+    return { ok: false, reason: 'invalid_count', message: `数量需为 1–${CODE_BATCH_MAX} 的整数` }
+  }
+  const d = days === undefined || days === null || days === '' ? 30 : Number(days)
+  if (!Number.isInteger(d) || d < 1 || d > CODE_DAYS_MAX) {
+    return { ok: false, reason: 'invalid_days', message: `有效天数需为 1–${CODE_DAYS_MAX} 的整数` }
+  }
+  return { ok: true, count: c, days: d }
+}
+
 export function opsGenCodes(actor, { count = 10, days = 30, channel = 'ops', note = '' } = {}) {
-  const n = Math.max(1, Math.min(500, parseInt(count, 10) || 10))
-  const d = Math.max(1, Math.min(3650, parseInt(days, 10) || 30))
+  const v = validateCodeBatch({ count, days })
+  if (!v.ok) return v
+  const n = v.count
+  const d = v.days
   const list = loadCodes()
   const existing = new Set(list.map((c) => c.code))
   const made = []
@@ -278,6 +300,7 @@ export function opsListCodes({ status = '', page = 1, size = 20 } = {}) {
 }
 export function opsRevokeCode(actor, codeRaw) {
   const code = normalizeCode(codeRaw)
+  if (!code) return { ok: false, reason: 'bad_request', message: '缺少授权码' }
   const list = loadCodes()
   const hit = list.find((c) => normalizeCode(c.code) === code)
   if (!hit) return { ok: false, reason: 'not_found' }
