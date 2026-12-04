@@ -44,9 +44,10 @@ const avatarEmoji = computed(() => {
 
 <template>
   <div v-if="!isBare" class="app-head">
-    <button v-if="canBack" class="icon-btn" aria-label="返回" @click="router.back()">‹</button>
+    <button v-if="canBack" class="ah-back" aria-label="返回" @click="router.back()">‹</button>
     <div v-if="isKid" class="kt-avatar">{{ avatarEmoji }}</div>
-    <div class="ah-title" :class="isKid ? 'kt-title' : 'p-title'">{{ headTitle }}</div>
+    <div v-else class="ah-badge" aria-hidden="true">🛡️</div>
+    <div class="ah-title" :class="{ 'ah-title--parent': !isKid }">{{ headTitle }}</div>
     <div v-if="isKid" class="kt-right">
       <div class="pill coin">🪙 {{ store.coins }}</div>
       <div class="pill time" :class="{ warn: sessionMin <= 3 || dayMin <= 3 }" :title="`本段剩余 ${sessionMin} 分钟 · 今日剩余 ${dayMin} 分钟`">⏳{{ sessionMin }}′</div>

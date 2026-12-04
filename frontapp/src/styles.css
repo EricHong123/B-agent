@@ -34,12 +34,16 @@
   --p-blue: #2f6fd0;
 
   /* 尺度 */
-  --radius: 22px;
   --shadow: 0 6px 20px rgba(63, 47, 40, 0.08);
   --shadow-lg: 0 16px 44px rgba(63, 47, 40, 0.14);
   --tap: 60px;
   --shell: 520px; /* 手机内容列宽 */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* v3 协调化 token：圆角三档（控件/卡片/弹层），全局只允许这三档 + pill */
+  --r-md: 16px;  /* 控件：input/radio/chip/小卡 */
+  --r-lg: 20px;  /* 标准卡片：qcard/lesson-node/p-card/game-card */
+  --r-xl: 24px;  /* 弹层：modal/overlay/dock */
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -74,7 +78,8 @@ body::before {
 .app-root {
   max-width: var(--shell); margin: 0 auto; padding: 0 14px 104px; position: relative;
   min-height: 100vh;
-  background: linear-gradient(180deg, rgba(255, 246, 230, 0.9), var(--bg) 340px);
+  /* v3：起始色改为不透明且与 .app-head 完全一致（#fff6e6），头部与画布无缝 */
+  background: linear-gradient(180deg, #fff6e6, var(--bg) 340px);
 }
 @media (min-width: 640px) {
   body { padding: 22px 0; }
@@ -83,10 +88,11 @@ body::before {
     border-radius: 30px;
     box-shadow: var(--shadow-lg), 0 0 0 1px rgba(63, 47, 40, 0.05);
   }
-  .app-head { border-radius: 30px 30px 20px 20px; }
+  /* 桌面外壳 30px 圆角：头部作为最顶元素贴合成「机身边盖」 */
+  .app-head { border-radius: 30px 30px 0 0; }
 }
 
-.page { padding-top: 10px; }
+.page { padding-top: 12px; }
 
 /* 页面切换过渡（App.vue <transition name="page">） */
 .page-enter-active, .page-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
@@ -95,8 +101,8 @@ body::before {
 
 /* ---- 通用 ---- */
 .card {
-  background: var(--card); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: 18px; margin-bottom: 14px;
+  background: var(--card); border-radius: var(--r-lg);
+  box-shadow: var(--shadow); padding: 18px; margin-bottom: 12px;
   border: 2px solid #fff;
 }
 .section-title { font-size: 17px; font-weight: 800; margin: 18px 4px 10px; display: flex; align-items: center; gap: 6px; }
@@ -150,22 +156,42 @@ body::before {
 }
 .center-note { text-align: center; color: var(--sub); font-size: 13px; margin: 10px 0; }
 
-/* ---- App 级统一顶栏（App.vue <AppHead/>；.kt-* 供儿童端形态复用）/ 底部 Dock ---- */
+/* ---- App 级统一顶栏（App.vue <AppHead/>）----
+   v3：两端共用同一骨架 [返回|圆形锚点|标题|右侧胶囊]，统一 62px 高度；
+   角色区分只靠标题字色（暖棕=儿童 / 藏蓝=家长）与锚点内容（孩子头像 / 🛡️）。 */
 .app-head {
   position: sticky; top: 0; z-index: 60;
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 4px 12px;
-  background: #fff6e8; /* 与 app-root 渐变起始色一致，不透明遮住滚动内容 */
-  border-radius: 0 0 20px 20px;
-  box-shadow: 0 6px 18px rgba(63, 47, 40, 0.06);
+  min-height: 62px; padding: 8px 4px;
+  background: #fff6e6; /* 与 app-root 渐变起始色完全一致 → 无缝 */
+  box-shadow: 0 2px 10px rgba(63, 47, 40, 0.05);
 }
-.ah-title { flex: 1; min-width: 0; }
+.ah-back {
+  width: 38px; height: 38px; border-radius: 50%; flex: none;
+  border: 2px solid var(--line); background: #fff; color: var(--ink);
+  font-size: 20px; line-height: 1; cursor: pointer; font-family: inherit;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 8px rgba(63, 47, 40, 0.08);
+  transition: transform 0.09s var(--ease-spring), border-color 0.15s;
+}
+.ah-back:hover { border-color: #ffd9b8; }
+.ah-back:active { transform: scale(0.9); }
+.ah-badge {
+  width: 38px; height: 38px; border-radius: 50%; flex: none;
+  border: 2px solid var(--p-line); background: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 17px; box-shadow: 0 2px 8px rgba(63, 47, 40, 0.06);
+}
+.ah-title {
+  flex: 1; min-width: 0; font-weight: 900; font-size: 17px; letter-spacing: 0.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ah-title--parent { color: var(--p-ink); }
 .kt-avatar {
-  width: 46px; height: 46px; border-radius: 50%; background: #fff;
+  width: 44px; height: 44px; border-radius: 50%; background: #fff;
   border: 3px solid var(--star); display: flex; align-items: center; justify-content: center;
-  font-size: 25px; flex: none; box-shadow: 0 4px 12px rgba(63, 47, 40, 0.12);
+  font-size: 24px; flex: none; box-shadow: 0 4px 12px rgba(63, 47, 40, 0.12);
 }
-.kt-title { font-weight: 900; font-size: 17px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.5px; }
 .kt-right { display: flex; gap: 6px; flex: none; }
 
 /* 悬浮 Dock 导航（现代 App 感，桌面/移动一致对齐内容列） */
@@ -227,7 +253,7 @@ body::before {
 .lesson-track { display: flex; flex-direction: column; gap: 10px; }
 .lesson-node {
   display: flex; align-items: center; gap: 12px; text-align: left;
-  background: #fff; border: 2px solid var(--line); border-radius: 18px;
+  background: #fff; border: 2px solid var(--line); border-radius: var(--r-lg);
   padding: 10px 14px; cursor: pointer; font-family: inherit; min-height: 64px;
   box-shadow: var(--shadow);
   transition: transform 0.12s var(--ease-spring), border-color 0.15s;
@@ -352,7 +378,7 @@ body::before {
 .stage-dots { display: flex; gap: 8px; justify-content: center; margin: 4px 0 14px; }
 .dot { width: 40px; height: 8px; border-radius: 999px; background: #eadfd0; transition: background 0.2s; }
 .dot.on { background: linear-gradient(90deg, var(--fox), #ffa25e); }
-.qcard { background: #fff; border-radius: 22px; border: 3px solid var(--line); padding: 20px 16px; box-shadow: var(--shadow); }
+.qcard { background: #fff; border-radius: var(--r-lg); border: 3px solid var(--line); padding: 20px 16px; box-shadow: var(--shadow); }
 .qcard.shake { animation: shake 0.45s; }
 .qcard.solved { border-color: var(--green); }
 .q-prompt { font-size: 19px; font-weight: 900; text-align: center; margin-bottom: 16px; line-height: 1.5; }
@@ -426,7 +452,7 @@ body::before {
 
 /* ---- 徽章 C08 / 商店 C09 ---- */
 .badge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.badge-item { background: #fff; border: 2px solid var(--line); border-radius: 18px; padding: 12px 8px; text-align: center; }
+.badge-item { background: #fff; border: 2px solid var(--line); border-radius: var(--r-lg); padding: 12px 8px; text-align: center; }
 .badge-item:not(.off) { border-color: #ffe1a8; background: linear-gradient(180deg, #fffdf5, #fff); }
 .badge-item.off { opacity: 0.55; filter: grayscale(0.9); }
 .badge-emoji { font-size: 34px; }
@@ -461,66 +487,77 @@ body::before {
 }
 .overlay.soft { background: rgba(63, 47, 40, 0.35); }
 .overlay-card {
-  background: #fffdf7; border-radius: 26px; padding: 30px 24px; text-align: center;
-  max-width: 420px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.25); animation: pop 0.35s var(--ease-spring);
+  background: #fffdf7; border-radius: var(--r-xl); padding: 30px 24px; text-align: center;
+  max-width: 420px; width: 100%; box-shadow: 0 20px 60px rgba(63, 47, 40, 0.3); animation: pop 0.35s var(--ease-spring);
 }
 .overlay-card h2 { margin: 8px 0; font-size: 22px; }
 .overlay-card p { color: var(--sub); font-weight: 600; line-height: 1.7; margin: 8px 0 18px; }
 .ov-emoji { font-size: 64px; }
 .ov-note { font-size: 13px; color: var(--sub); margin-top: 14px; }
 .breath-circle { font-size: 64px; animation: breathe 4s ease-in-out infinite; }
-.toasts { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: 90vw; }
+.toasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: 90vw; }
 .toast {
   background: rgba(58, 46, 42, 0.92); color: #fff; border-radius: 999px;
   padding: 10px 20px; font-size: 14px; font-weight: 700; animation: fadein 0.25s;
   box-shadow: 0 8px 20px rgba(0,0,0,0.2); text-align: center;
 }
 .modal-mask { position: fixed; inset: 0; z-index: 120; background: rgba(63,47,40,0.5); display: flex; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(3px); }
-.modal-card { background: #fff; border-radius: 22px; padding: 22px; max-width: 420px; width: 100%; max-height: 80vh; overflow: auto; animation: pop 0.3s var(--ease-spring); }
+.modal-card { background: #fff; border-radius: var(--r-xl); padding: 22px; max-width: 420px; width: 100%; max-height: 80vh; overflow: auto; animation: pop 0.3s var(--ease-spring); }
 .modal-card h3 { margin-top: 0; }
 
 /* ---- 家长端（冷色调：可信、专业，与儿童端暖色区隔） ---- */
 .p-wrap {
-  padding-top: 8px;
+  padding-top: 12px;
   font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
 }
-.p-title { font-size: 20px; font-weight: 900; flex: 1; color: var(--p-ink); letter-spacing: 0.5px; }
 .p-section { margin-bottom: 16px; }
+/* v3：家长卡与儿童卡材质完全同构（2px 白边 + 暖影 + 同档圆角），
+   角色区分只保留在文字冷色与主操作蓝色上，不再使用第二套表面材料 */
 .p-card {
-  background: #fff; border-radius: 18px; border: 1px solid var(--p-line);
-  box-shadow: 0 4px 16px rgba(44, 58, 85, 0.06); padding: 16px; margin-bottom: 12px;
+  background: #fff; border-radius: var(--r-lg); border: 2px solid #fff;
+  box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px;
 }
-.p-card h3 { margin: 0 0 12px; font-size: 16px; color: var(--p-ink); padding-left: 10px; border-left: 4px solid var(--fox); line-height: 1.2; }
+.p-card h3 { margin: 0 0 12px; font-size: 16px; color: var(--p-ink); padding-left: 10px; border-left: 4px solid var(--p-blue); line-height: 1.2; }
 .field { margin-bottom: 14px; }
 .field label { display: block; font-size: 13px; font-weight: 800; color: var(--p-sub); margin-bottom: 6px; }
 .input, .select {
-  width: 100%; border: 2px solid var(--p-line); border-radius: 14px; padding: 12px 14px;
-  font-size: 15px; font-family: inherit; background: #fbfcfe; color: var(--p-ink); min-height: 48px;
+  width: 100%; border: 2px solid var(--p-line); border-radius: var(--r-md); padding: 12px 14px;
+  font-size: 15px; font-family: inherit; background: #fffdf8; color: var(--p-ink); min-height: 48px;
 }
-.input:focus, .select:focus { outline: none; border-color: var(--sky-deep); }
+.input:focus, .select:focus { outline: none; border-color: var(--p-blue); }
 .radio-row, .check-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .radio, .check-item {
-  border: 2px solid var(--p-line); border-radius: 14px; padding: 10px 16px; cursor: pointer;
-  font-weight: 700; font-size: 14px; background: #fbfcfe; color: var(--p-ink); min-height: 44px; display: inline-flex; align-items: center; gap: 6px;
+  border: 2px solid var(--p-line); border-radius: var(--r-md); padding: 10px 16px; cursor: pointer;
+  font-weight: 700; font-size: 14px; background: #fffdf8; color: var(--p-ink); min-height: 44px; display: inline-flex; align-items: center; gap: 6px;
 }
-.radio.on, .check-item.on { border-color: var(--fox); background: #fff1e8; color: var(--primary-deep); }
+/* v3 强调色二分：功能选中态=家长蓝；橙/金只留给商业与儿童激励（rec 标签/会员/星星） */
+.radio.on, .check-item.on { border-color: var(--p-blue); background: #eef4fd; color: var(--p-blue); }
 .hint-text { font-size: 12px; color: var(--p-sub); margin-top: 4px; line-height: 1.6; }
-.link-btn { border: none; background: none; color: var(--sky-deep); font-weight: 800; cursor: pointer; font-size: 13px; font-family: inherit; padding: 4px; text-decoration: underline; }
+.link-btn { border: none; background: none; color: var(--p-blue); font-weight: 800; cursor: pointer; font-size: 13px; font-family: inherit; padding: 4px; text-decoration: underline; }
+
+/* v3：家长端主操作收敛为沉稳蓝（儿童端保持狐狸橙糖果按钮）——
+   橙=儿童动作 / 蓝=家长动作，语义单一；形态（高度/圆角/按压反馈）与儿童端同源 */
+.p-wrap .btn { border-radius: 14px; min-height: 46px; border-bottom-width: 3px; }
+.p-wrap .btn-primary {
+  background: linear-gradient(180deg, #5a92e6, var(--p-blue) 62%, #2a63ba);
+  border-bottom-color: #24549e;
+  box-shadow: 0 5px 14px rgba(47, 111, 208, 0.3);
+}
 
 .p-wrap .stat-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.p-wrap .stat-card { background: #fbfcfe; border: 1px solid var(--p-line); border-radius: 16px; padding: 12px; text-align: center; }
+.p-wrap .stat-card { background: #fffdf8; border: 1px solid var(--p-line); border-radius: var(--r-md); padding: 12px; text-align: center; }
 .p-wrap .stat-num { font-size: 24px; font-weight: 900; color: var(--p-blue); font-variant-numeric: tabular-nums; }
 .p-wrap .stat-label { font-size: 12px; color: var(--p-sub); font-weight: 700; margin-top: 2px; }
 
 .entry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .entry {
   display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--p-line);
-  border-radius: 16px; padding: 14px; cursor: pointer; font-family: inherit; font-weight: 800; font-size: 14px;
+  border-radius: var(--r-md); padding: 14px; cursor: pointer; font-family: inherit; font-weight: 800; font-size: 14px;
   min-height: 60px; text-align: left; color: var(--p-ink); position: relative;
-  box-shadow: 0 3px 12px rgba(44, 58, 85, 0.05);
+  box-shadow: 0 3px 12px rgba(63, 47, 40, 0.06);
   transition: transform 0.12s var(--ease-spring), box-shadow 0.15s;
 }
-.entry:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(44, 58, 85, 0.1); }
+.entry:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(63, 47, 40, 0.1); }
 .entry .e-emoji { font-size: 24px; }
 .entry .red-dot { position: absolute; top: 10px; right: 12px; width: 10px; height: 10px; border-radius: 50%; background: #ff4d4f; }
 
@@ -528,7 +565,7 @@ body::before {
 .bar-row { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; }
 .bar-row .b-label { width: 92px; flex: none; color: var(--p-sub); }
 .bar-track { flex: 1; height: 14px; background: #eef1f7; border-radius: 999px; overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--sky-deep), var(--sky)); transition: width 0.5s var(--ease-spring); }
+.bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--p-blue), var(--sky)); transition: width 0.5s var(--ease-spring); }
 .msg-card { background: #f4fbf7; border: 2px solid #cdeeda; border-radius: 16px; padding: 14px; font-size: 14px; line-height: 1.8; font-weight: 600; }
 .sugg-list { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.9; }
 .json-view { background: #2d2a26; color: #d8f3dc; border-radius: 14px; padding: 12px; font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
@@ -536,8 +573,8 @@ body::before {
 /* 订阅定价卡（限定家长端作用域，修复与儿童端 .plan-card 的类名冲突） */
 .p-wrap .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .p-wrap .plan-card {
-  border: 2px solid var(--p-line); border-radius: 16px; padding: 14px 8px; text-align: center;
-  cursor: pointer; background: #fbfcfe; position: relative; font-family: inherit; color: var(--p-ink);
+  border: 2px solid var(--p-line); border-radius: var(--r-md); padding: 14px 8px; text-align: center;
+  cursor: pointer; background: #fffdf8; position: relative; font-family: inherit; color: var(--p-ink);
   box-shadow: none;
 }
 .p-wrap .plan-card.rec { border-color: var(--fox); background: #fff6ef; }
@@ -546,8 +583,8 @@ body::before {
 .p-wrap .plan-card .p-sub { font-size: 11px; color: var(--p-sub); }
 .rec-tag { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); background: var(--fox); color: #fff; font-size: 10px; border-radius: 999px; padding: 2px 10px; font-weight: 800; }
 .order-row { display: flex; justify-content: space-between; font-size: 13px; padding: 8px 2px; border-bottom: 1px dashed var(--p-line); font-weight: 600; color: var(--p-ink); }
-.status-card { border-radius: 16px; padding: 14px; font-weight: 700; font-size: 14px; }
-.status-card.free { background: #f2f5fa; color: var(--p-sub); }
+.status-card { border-radius: var(--r-md); padding: 14px; font-weight: 700; font-size: 14px; }
+.status-card.free { background: #f7f1e6; color: var(--p-sub); }
 .status-card.member { background: linear-gradient(135deg, #fff6e3, #ffeecf); color: #8a6116; border: 2px solid var(--star); }
 
 .week-switch { display: flex; gap: 8px; margin-bottom: 12px; }
