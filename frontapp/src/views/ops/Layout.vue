@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 运营后台框架：深色侧边栏 + 顶栏（管理员信息/改密/退出）；未登录/会话失效 → /admin/login
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { opsCall, opsToken, clearOpsToken } from '../../opsClient'
 import '../ops/ops.css'
@@ -8,6 +8,7 @@ import '../ops/ops.css'
 const route = useRoute()
 const router = useRouter()
 const me = ref<any>(null)
+const loadErr = ref('')
 const showPwd = ref(false)
 const oldPwd = ref('')
 const newPwd = ref('')
@@ -22,14 +23,22 @@ const NAVS = [
   { path: '/admin/reports', label: '📈 报表', cap: 'reports' },
   { path: '/admin/admins', label: '🔐 管理员', cap: 'admins' }
 ]
-const visibleNavs = NAVS.filter((n) => me.value?.caps?.includes('*') || me.value?.caps?.includes(n.cap) || n.cap === 'admins')
+// me 未就绪时先全显（避免导航闪烁），拿到 caps 后再按权限过滤
+const visibleNavs = computed(() => {
+  if (!me.value) return NAVS
+  return NAVS.filter((n) => me.value.caps?.includes('*') || me.value.caps?.includes(n.cap) || n.cap === 'admins')
+})
 
-onMounted(async () => {
+async function fetchMe() {
+  loadErr.value = ''
   if (!opsToken()) { router.replace('/admin/login'); return }
   const r = await opsCall('/me')
-  if (!r.ok) { router.replace('/admin/login'); return }
-  me.value = r.data.admin
-})
+  if (r.ok) { me.value = r.data.admin; return }
+  // 修复：仅 401（会话确实失效）才弹回登录；网络错误/5xx 给重试条，不误登出
+  if (r.status === 401) { router.replace('/admin/login'); return }
+  loadErr.value = '与服务器的连接暂时中断（不会退出登录），请重试。'
+}
+onMounted(fetchMe)
 
 async function changePwd() {
   pwdMsg.value = ''
@@ -62,6 +71,10 @@ function logout() {
         </div>
       </div>
       <div class="ops-content">
+        <div v-if="loadErr" class="ops-banner" style="display: flex; justify-content: space-between; align-items: center;">
+          <span>⚠️ {{ loadErr }}</span>
+          <button class="ops-btn" @click="fetchMe">重试</button>
+        </div>
         <div v-if="showPwd" class="ops-panel">
           <h3>修改密码</h3>
           <div class="ops-form">

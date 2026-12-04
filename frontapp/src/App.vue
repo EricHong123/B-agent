@@ -16,7 +16,8 @@ onMounted(() => { void bootSync() })
     <AppHead />
     <router-view v-slot="{ Component }">
       <transition name="page" mode="out-in">
-        <component :is="Component" :key="route.path" />
+        <!-- v1.13.1：/admin 内部导航保持顶层 key 稳定（子路由切换不重建 Layout，避免会话重复拉取与导航闪烁） -->
+        <component :is="Component" :key="route.path.startsWith('/admin') ? '/admin' : route.path" />
       </transition>
     </router-view>
     <Overlays />

@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getDb, saveDb, uid, nowIso, todayStr } from './db.mjs'
+import { getDb, saveDb, saveNow, uid, nowIso, todayStr } from './db.mjs'
 import { hashSecret, verifySecret, IS_PROD, normalizeCode } from './domain.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -77,7 +77,7 @@ export function opsLogin(username, password) {
   db.ops.tokens[token] = { adminId: admin.id, expiresAt: now + TOKEN_TTL }
   admin.lastLoginAt = nowIso()
   audit(admin, 'login', {})
-  saveDb()
+  saveNow() // token 立即落盘：消除 saveDb 防抖窗口内重启丢会话
   return { ok: true, token, admin: publicAdmin(admin) }
 }
 
@@ -88,7 +88,7 @@ export function opsLogout(token) {
   const a = db.ops.admins.find((x) => x.id === t.adminId)
   if (a) audit(a, 'logout', {})
   delete db.ops.tokens[token]
-  saveDb()
+  saveNow()
   return { ok: true }
 }
 
