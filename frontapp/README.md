@@ -152,6 +152,9 @@ frontapp/
 
 正式实现时：C02–C09 迁移进 Unity 容器（UaaL），家长端保持原生，本原型的 `api.ts` 契约直接替换为真实后端 Base URL。
 
+> **游戏容器技术路线更新（评估稿）**：见 `plans/lezhi-lelexue-cocos-upgrade-blueprint.md`（双引擎混合架构：本 Vue 版为宿主/合规壳，Cocos 为儿童端游戏容器）。
+> C0 技术验证工程已落地：**`frontapp/cocos/`**（Creator 3.8.8，桥接契约 + 舒尔特容器 Demo，用 Cocos Dashboard 打开即跑），接入方式见其 README §4。
+
 ## 已知原型边界（非生产实现）
 
 - 支付/短信/实名/推送均为模拟；SDK 未接入；
