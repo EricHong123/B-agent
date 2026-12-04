@@ -75,6 +75,8 @@ export function newUserDoc(phone) {
     runLogs: {},
     // v1.2.0 自适应：按题型累计的作答统计（recordCheck 增量维护；弱项探测 → 动态排题）
     kpStats: {},
+    // v2.1 P2 护栏执行记录：保护性拒绝留痕（无 PII：仅时间戳+类别；上限 50 条）
+    guardLog: [],
     training: [],
     badges: {},
     owned: [],

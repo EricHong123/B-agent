@@ -1,0 +1,139 @@
+<script setup lang="ts">
+// P05+ 健康学习页（v2.1 P2-01，v2 蓝图 §3 P2）：把服务端权威的护栏数据做成「健康学习」信任页——
+// 今日/本周用量 vs 护栏、护栏配置、执行记录（guardLog 拦截留痕 + controlLog 变更留痕）、合规承诺。
+// 红线：全部文案为客观陈述，无功效承诺；执行记录无 PII（仅时间戳+类别）；数据 100% 服务端来源。
+import { ref, computed, onMounted } from 'vue'
+import { backendOnline, apiCall } from '../../backendClient'
+import { store } from '../../store'
+import { track, EV } from '../../track'
+
+const state = ref<any>(null) // /state：controls/daily/controlLog/guardLog（服务端权威）
+const report = ref<any>(null) // /report 本周窗口 + streak
+
+// 离线降级：本地 store 镜像（controls/daily 同构）；执行记录与周聚合需在线
+const controls = computed(() => state.value?.controls || store.controls)
+const daily = computed(() => state.value?.daily || store.daily)
+const usedMin = computed(() => Math.round((daily.value?.usedSec || 0) / 60))
+const dailyLimit = computed(() => controls.value?.dailyLimitMin ?? 40)
+const sessionLimit = computed(() => controls.value?.sessionLimitMin ?? 20)
+const eyeCareMin = computed(() => controls.value?.eyeCareMin ?? 20)
+const usedPct = computed(() => Math.min(100, Math.round((usedMin.value / Math.max(1, dailyLimit.value)) * 100)))
+const barColor = computed(() => (usedPct.value >= 90 ? '#e05555' : usedPct.value >= 70 ? '#ff9f43' : '#2ec4a5'))
+
+const GUARD_TEXT: Record<string, string> = {
+  curfew: '宵禁时段外的学习尝试被服务端拦截',
+  outside_week: '非学习日的学习尝试被服务端拦截',
+  daily_limit: '超过每日时长上限的学习尝试被服务端拦截',
+  duration_too_short: '过短时长的结算被拒绝（防刷）',
+  run_log_required: '无逐题留痕的结算被拒绝（防刷）'
+}
+const guardLog = computed<any[]>(() => [...(state.value?.guardLog || [])].reverse().slice(0, 10))
+const controlLog = computed<any[]>(() => [...(state.value?.controlLog || [])].reverse().slice(0, 5))
+const DAY_NAMES = ['日', '一', '二', '三', '四', '五', '六']
+const weeklyDaysText = computed(() => {
+  const wd = controls.value?.weeklyDays
+  if (!Array.isArray(wd) || wd.length >= 7) return '每天'
+  return wd.map((d: number) => DAY_NAMES[d]).join('、')
+})
+const curfewText = computed(() => {
+  const c = controls.value
+  if (!c?.curfewEnabled) return '未开启'
+  return `${c.curfewStart}–${c.curfewEnd}`
+})
+
+async function load() {
+  if (!backendOnline()) return
+  const [s, r] = await Promise.all([apiCall('/state'), apiCall('/report?range=week&offset=0')])
+  if (s.ok && s.data) state.value = s.data
+  if (r.ok && r.data) report.value = r.data
+}
+
+onMounted(() => {
+  track(EV.wellnessView, { online: backendOnline() })
+  void load()
+})
+</script>
+
+<template>
+  <div class="p-wrap">
+    <!-- 今日用量与护栏 -->
+    <div class="p-card">
+      <h3>今日用量与护栏</h3>
+      <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 800; margin-bottom: 6px;">
+        <span>{{ usedMin }} / {{ dailyLimit }} 分钟</span>
+        <span style="color: #667;">{{ usedPct }}%</span>
+      </div>
+      <div class="bar-track" style="height: 14px;">
+        <div class="bar-fill" :style="{ width: usedPct + '%', background: barColor }"></div>
+      </div>
+      <div class="hint-text" style="margin-top: 6px;">
+        单次上限 {{ sessionLimit }} 分钟 · 护眼提醒 {{ eyeCareMin }} 分钟 · 达上限后儿童端强制收尾（服务端裁决，不可绕过）
+      </div>
+      <div class="stat-cards" style="margin-top: 12px;">
+        <div class="stat-card"><div class="stat-num">{{ daily?.lessonsDone ?? 0 }}</div><div class="stat-label">今日完成课程</div></div>
+        <div class="stat-card"><div class="stat-num">{{ daily?.trainsDone ?? 0 }}</div><div class="stat-label">今日训练次数</div></div>
+        <div class="stat-card"><div class="stat-num">{{ daily?.sessions ?? 0 }}</div><div class="stat-label">今日会话数</div></div>
+      </div>
+    </div>
+
+    <!-- 本周达成（需在线：服务端聚合口径） -->
+    <div v-if="report" class="p-card">
+      <h3>本周护栏达成（{{ report.rangeLabel }}）</h3>
+      <div class="stat-cards">
+        <div class="stat-card"><div class="stat-num">{{ report.studyDays }}</div><div class="stat-label">学习天数</div></div>
+        <div class="stat-card"><div class="stat-num">{{ report.totalMin }}′</div><div class="stat-label">总时长（分钟）</div></div>
+        <div class="stat-card"><div class="stat-num">{{ report.streak?.current ?? 0 }}</div><div class="stat-label">连续学习天数</div></div>
+        <div class="stat-card"><div class="stat-num">{{ report.streak?.daysGoalMet7 ?? 0 }}/7</div><div class="stat-label">每日小目标达成</div></div>
+      </div>
+      <div class="hint-text" style="margin-top: 8px;">
+        所有学习都发生在时间护栏内；小目标（{{ report.streak?.goalMin ?? 15 }} 分钟）是正向建议，可在管控页调整。
+      </div>
+    </div>
+
+    <!-- 护栏配置 -->
+    <div class="p-card">
+      <h3>护栏配置</h3>
+      <div class="order-row"><span>单次时长上限</span><span>{{ sessionLimit }} 分钟（安全上限 {{ Math.round(sessionLimit * 1.25) }} 分钟）</span></div>
+      <div class="order-row"><span>每日时长上限</span><span>{{ dailyLimit }} 分钟（安全上限 {{ Math.round(dailyLimit * 1.25) }} 分钟）</span></div>
+      <div class="order-row"><span>护眼提醒</span><span>{{ eyeCareMin }} 分钟</span></div>
+      <div class="order-row"><span>宵禁时段</span><span>{{ curfewText }}</span></div>
+      <div class="order-row"><span>学习日</span><span>{{ weeklyDaysText }}</span></div>
+      <div class="note-card">
+        护栏参数不可高于安全默认值的 125%（单次 ≤25 分钟 / 每日 ≤50 分钟，服务端强制）；所有变更实时留痕（见下）。
+      </div>
+    </div>
+
+    <!-- 执行记录（服务端权威；离线不可见） -->
+    <div class="p-card">
+      <h3>执行记录</h3>
+      <template v-if="state">
+        <div v-if="!guardLog.length" class="hint-text">暂无拦截记录——时长与防刷护栏一直得到遵守 ✅</div>
+        <div v-for="(g, i) in guardLog" :key="i" class="order-row">
+          <span>{{ g.ts.slice(5, 16).replace('T', ' ') }}</span>
+          <span>{{ GUARD_TEXT[g.kind] || g.kind }}</span>
+        </div>
+        <div v-if="controlLog.length" style="margin-top: 10px;">
+          <div style="font-size: 13px; font-weight: 800; margin-bottom: 4px;">护栏变更（近期）</div>
+          <div v-for="(c, i) in controlLog" :key="i" class="order-row">
+            <span>{{ c.ts.slice(5, 16).replace('T', ' ') }} · {{ c.key }}</span>
+            <span>{{ JSON.stringify(c.from) }} → {{ JSON.stringify(c.to) }}</span>
+          </div>
+        </div>
+      </template>
+      <div v-else class="hint-text">执行记录与变更留痕需联网从服务端获取（权威来源，无本地副本可篡改）。</div>
+    </div>
+
+    <!-- 合规承诺 -->
+    <div class="p-card">
+      <h3>我们的承诺</h3>
+      <div class="hint-text" style="line-height: 2;">
+        🚫 全产品零广告、无任何外链游戏<br>
+        👧 儿童端零支付入口（购买与兑换只在家长端完成）<br>
+        🪙 「乐智币」为纯虚拟激励，无现金价值、无抽奖<br>
+        ⏱️ 时长护栏由服务端强制，儿童端不可绕过<br>
+        🔒 数据最小化：埋点不含个人信息；删除账户 SLA ≤15 个工作日<br>
+        📊 报告仅描述客观趋势，不做功效承诺、不含跨年龄常模
+      </div>
+    </div>
+  </div>
+</template>

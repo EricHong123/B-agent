@@ -54,6 +54,7 @@ const studyDays = computed(() => {
 const entries = [
   { emoji: '📊', label: '学习报告', path: '/parent/report' },
   { emoji: '⏱️', label: '管控设置', path: '/parent/controls' },
+  { emoji: '🛡️', label: '健康学习', path: '/parent/wellness' },
   { emoji: '💳', label: '订阅与账单', path: '/parent/subscription' },
   { emoji: '🔒', label: '数据与隐私', path: '/parent/privacy' },
   { emoji: 'ℹ️', label: '关于与合规', path: '/parent/about' }

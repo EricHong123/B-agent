@@ -21,6 +21,7 @@ const routes = [
   { path: '/parent/home', component: () => import('./views/parent/Home.vue'), meta: { side: 'parent', title: '👋 家长专区' } },
   { path: '/parent/report', component: () => import('./views/parent/Report.vue'), meta: { side: 'parent', title: '📊 学习报告（P04）' } },
   { path: '/parent/controls', component: () => import('./views/parent/Controls.vue'), meta: { side: 'parent', title: '⏱️ 管控设置（P05）' } },
+  { path: '/parent/wellness', component: () => import('./views/parent/Wellness.vue'), meta: { side: 'parent', title: '🛡️ 健康学习（P05·护栏）' } },
   { path: '/parent/subscription', component: () => import('./views/parent/Subscription.vue'), meta: { side: 'parent', title: '💳 订阅与账单（P06）' } },
   { path: '/parent/privacy', component: () => import('./views/parent/Privacy.vue'), meta: { side: 'parent', title: '🔒 数据与隐私中心（P07）' } },
   { path: '/parent/about', component: () => import('./views/parent/About.vue'), meta: { side: 'parent', title: 'ℹ️ 关于与合规公示（P08）' } },

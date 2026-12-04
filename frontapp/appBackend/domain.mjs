@@ -405,12 +405,22 @@ export function trainingParams(doc, now = new Date()) {
   return { schulte: { recommendedSize: rec, capSize: cap }, parSec: SCHULTE_PAR_SEC }
 }
 
+/* ---- v2.1 P2 护栏执行记录：保护性拒绝（时段/上限/防刷）在服务端留痕，家长端「健康学习」页可查。
+   无 PII（仅时间戳+类别+课/玩法 id）；每档案上限 50 条；常规产品门禁（免费额度/会员）不属拦截，不留痕。 ---- */
+function logGuard(doc, kind, detail = {}) {
+  if (!doc.guardLog) doc.guardLog = []
+  doc.guardLog.push({ ts: nowIso(), kind, ...detail })
+  if (doc.guardLog.length > 50) doc.guardLog.splice(0, doc.guardLog.length - 50)
+  saveDb()
+}
+
 export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
   ensureDailyRoll(doc)
   const dup = dupCheck(doc, p.clientRunId)
   if (dup) return { ...dup, duplicated: true }
 
   if (typeof p.durationSec !== 'number' || p.durationSec < CONFIG.minLessonSec) {
+    logGuard(doc, 'duration_too_short', { lessonId: p.lessonId })
     return { accepted: false, code: 'result_rejected', reason: 'duration_too_short' }
   }
   const lesson = lessonById(p.lessonId)
@@ -418,7 +428,10 @@ export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
 
   if (!replay) {
     const policy = checkTimePolicy(doc, now)
-    if (policy) return { accepted: false, ...policy }
+    if (policy) {
+      logGuard(doc, policy.code, { lessonId: p.lessonId })
+      return { accepted: false, ...policy }
+    }
     const gate = checkLessonGate(doc, lesson, now)
     if (gate) return { accepted: false, ...gate }
   }
@@ -439,6 +452,7 @@ export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
   } else if (IS_PROD) {
     // 正式模式：无逐题留痕一律拒收——结算统计只能来自服务端独立判定，
     // 直接伪造结算 payload（不带 run-log）的脚本路径彻底封死。
+    logGuard(doc, 'run_log_required', { lessonId: p.lessonId })
     return { accepted: false, code: 'result_rejected', reason: 'run_log_required' }
   } else {
     // 沙箱/开发：合理性校验（申报正确数必须在 [0, total] 且 total 与题库一致）；离线 outbox 补交走此路径
@@ -517,7 +531,10 @@ export function gradeTraining(doc, p, { replay = false, now = new Date() } = {})
 
   if (!replay) {
     const policy = checkTimePolicy(doc, now)
-    if (policy) return { accepted: false, ...policy }
+    if (policy) {
+      logGuard(doc, policy.code, { game: p.game })
+      return { accepted: false, ...policy }
+    }
     const gate = checkTrainGate(doc, p, now)
     if (gate) return { accepted: false, ...gate }
   }
@@ -896,6 +913,7 @@ export function assembleState(doc) {
     redeemedCodes: doc.redeemedCodes,
     controls: doc.controls,
     controlLog: doc.controlLog || [],
+    guardLog: doc.guardLog || [],
     daily: doc.daily,
     history: doc.history,
     assessment: doc.assessment,
