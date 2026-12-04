@@ -83,6 +83,7 @@ body::before {
     border-radius: 30px;
     box-shadow: var(--shadow-lg), 0 0 0 1px rgba(63, 47, 40, 0.05);
   }
+  .app-head { border-radius: 30px 30px 20px 20px; }
 }
 
 .page { padding-top: 10px; }
@@ -149,11 +150,16 @@ body::before {
 }
 .center-note { text-align: center; color: var(--sub); font-size: 13px; margin: 10px 0; }
 
-/* ---- 儿童端顶栏 / 底部 Dock ---- */
-.kid-topbar {
+/* ---- App 级统一顶栏（App.vue <AppHead/>；.kt-* 供儿童端形态复用）/ 底部 Dock ---- */
+.app-head {
+  position: sticky; top: 0; z-index: 60;
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 2px 12px; position: sticky; top: 24px; z-index: 40;
+  padding: 10px 4px 12px;
+  background: #fff6e8; /* 与 app-root 渐变起始色一致，不透明遮住滚动内容 */
+  border-radius: 0 0 20px 20px;
+  box-shadow: 0 6px 18px rgba(63, 47, 40, 0.06);
 }
+.ah-title { flex: 1; min-width: 0; }
 .kt-avatar {
   width: 46px; height: 46px; border-radius: 50%; background: #fff;
   border: 3px solid var(--star); display: flex; align-items: center; justify-content: center;
@@ -478,7 +484,6 @@ body::before {
   padding-top: 8px;
   font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
 }
-.p-head { display: flex; align-items: center; gap: 10px; padding: 12px 2px 16px; }
 .p-title { font-size: 20px; font-weight: 900; flex: 1; color: var(--p-ink); letter-spacing: 0.5px; }
 .p-section { margin-bottom: 16px; }
 .p-card {

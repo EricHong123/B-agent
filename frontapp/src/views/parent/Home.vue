@@ -62,10 +62,8 @@ const entries = [
 
 <template>
   <div class="p-wrap">
-    <div class="p-head">
-      <div class="p-title">👋 家长专区</div>
-      <button class="btn btn-teal" @click="router.push('/kid/map')">进入儿童端</button>
-    </div>
+    <!-- 进入儿童端入口（原 p-head 右侧按钮；顶栏已升级为 App 级 AppHead） -->
+    <button class="btn btn-teal" style="width: 100%; margin-bottom: 12px;" @click="router.push('/kid/map')">进入儿童端</button>
 
     <div class="status-card" :class="store.membership ? 'member' : 'free'" style="margin-bottom: 12px;">
       <template v-if="store.membership && new Date(store.membership.expiresAt).getTime() > Date.now()">

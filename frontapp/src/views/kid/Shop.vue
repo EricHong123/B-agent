@@ -5,7 +5,6 @@ import { redeem } from '../../api'
 import { SKUS } from '../../data/shop'
 import { sfx, speak } from '../../voice'
 import { track, EV } from '../../track'
-import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 
 const confirmSku = ref<any>(null)
@@ -61,7 +60,6 @@ function toggleEquip(sku: any) {
 
 <template>
   <div class="page">
-    <KidTopBar title="🛍️ 乐智币商店" />
 
     <div class="note-card">
       这里的所有道具都是<b>纯虚拟装扮</b>：无现金价值、无抽奖盲盒、不可赠送交易。

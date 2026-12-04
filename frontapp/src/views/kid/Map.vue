@@ -8,7 +8,6 @@ import { UNITS, LESSONS } from '../../data/lessons'
 import { CONFIG } from '../../data/config'
 import { speak } from '../../voice'
 import { track, EV } from '../../track'
-import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
 
@@ -65,7 +64,6 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <KidTopBar :back="false" title="乐智乐学" />
 
     <div class="plan-card card">
       <div class="plan-title">📅 今日计划</div>

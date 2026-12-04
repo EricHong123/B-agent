@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { LESSONS } from '../../data/lessons'
 import { store, uid, nowIso, toast } from '../../store'
 import { submitLessonResult } from '../../api'
@@ -9,7 +9,6 @@ import { CONFIG } from '../../data/config'
 import { speak, sfx } from '../../voice'
 import { track, EV } from '../../track'
 import QuestionCard from '../../components/QuestionCard.vue'
-import KidTopBar from '../../components/KidTopBar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +23,14 @@ const startedTs = ref(Date.now())
 const startedAt = ref(nowIso())
 const stats = ref({ practiceFirstTry: 0, practiceTotal: 0, testCorrect: 0, testTotal: 0, hints: 0 })
 const showExit = ref(false)
+// 课中退出守卫（单课原子性，进度回滚）：顶栏返回键 / 浏览器返回统一弹确认；
+// 程序化跳转（门禁兜底 replace / 完成结算 replace）先置 leaveAllowed 放行。
+const leaveAllowed = ref(false)
+onBeforeRouteLeave(() => {
+  if (leaveAllowed.value) return true
+  showExit.value = true
+  return false
+})
 
 const stageKeys: Stage[] = ['story', 'introQ', 'teach', 'practice', 'test', 'submitting']
 const dotIndex = computed(() => {
@@ -49,11 +56,13 @@ onMounted(() => {
   const l = lesson.value
   if (l.unit > 1 && !isMember()) {
     toast('这是会员专属内容～请爸爸妈妈开通哦')
+    leaveAllowed.value = true
     router.replace('/kid/map')
     return
   }
   if (!isMember() && store.daily.lessonsDone >= CONFIG.freeTier.lessonsPerDay) {
     toast('今天的免费课程用完啦～开通会员随便学')
+    leaveAllowed.value = true
     router.replace('/kid/map')
     return
   }
@@ -151,6 +160,7 @@ async function finish() {
       synced: true
     }
   }
+  leaveAllowed.value = true
   router.replace('/kid/settle')
 }
 
@@ -164,7 +174,6 @@ function listen() {
 
 <template>
   <div class="page">
-    <KidTopBar :title="`${lesson.title}`" @exit="showExit = true" />
 
     <div class="stage-dots">
       <span v-for="i in 4" :key="i" class="dot" :class="{ on: dotIndex >= i - 1 }"></span>
@@ -220,7 +229,7 @@ function listen() {
         <p class="hint-text">现在离开的话，这一课的进度会回到起点哦。</p>
         <div style="display: flex; gap: 10px; margin-top: 14px;">
           <button class="btn btn-ghost" style="flex: 1;" @click="showExit = false">继续学习</button>
-          <button class="btn btn-danger" style="flex: 1;" @click="router.back()">离开</button>
+          <button class="btn btn-danger" style="flex: 1;" @click="leaveAllowed = true; router.back()">离开</button>
         </div>
       </div>
     </div>

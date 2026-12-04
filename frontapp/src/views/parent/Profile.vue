@@ -25,8 +25,6 @@ function finish() {
 
 <template>
   <div class="p-wrap">
-    <div class="p-head"><div class="p-title">🧒 创建儿童档案（P02）</div></div>
-
     <div class="p-card">
       <div class="field">
         <label>孩子昵称（请勿使用真实姓名）</label>

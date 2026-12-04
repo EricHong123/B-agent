@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
 import { CONFIG } from '../../data/config'
 import { REDEEM_CODES, normalizeCode } from '../../data/codes'
 import { isNative, iapAvailable, iapProducts, iapPurchase } from '../../native/bridge'
 import { track, EV } from '../../track'
 
-const router = useRouter()
 const showPay = ref<any>(null)
 const showCancel = ref(false)
 const agreed = ref(false)
@@ -134,11 +132,6 @@ function redeem() {
 
 <template>
   <div class="p-wrap">
-    <div class="p-head">
-      <button class="icon-btn" @click="router.push('/parent/home')">‹</button>
-      <div class="p-title">💳 订阅与账单（P06）</div>
-    </div>
-
     <div class="status-card" :class="isMember ? 'member' : 'free'" style="margin-bottom: 12px;">
       <template v-if="isMember">
         🌟 会员生效中 · {{ store.membership!.expiresAt.slice(0, 10) }} 到期 ·

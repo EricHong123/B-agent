@@ -42,8 +42,6 @@ async function submit() {
 
 <template>
   <div class="p-wrap">
-    <div class="p-head"><div class="p-title">👨‍👩‍👧 注册与监护人同意（P01）</div></div>
-
     <div class="p-card">
       <h3>① 手机号验证</h3>
       <div class="field">

@@ -7,7 +7,6 @@ import { CONFIG } from '../../data/config'
 import { sfx, speak } from '../../voice'
 import { bestSchulteTimeSec, isMember } from '../../logic'
 import { track, EV } from '../../track'
-import KidTopBar from '../../components/KidTopBar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -206,7 +205,6 @@ onUnmounted(() => {
 
 <template>
   <div class="page">
-    <KidTopBar title="🔢 舒尔特方格" />
 
     <!-- 玩法选择（自由模式） -->
     <div v-if="phase === 'ready'" class="card" style="text-align: center;">

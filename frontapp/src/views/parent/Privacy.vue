@@ -78,11 +78,6 @@ const coolingDays = computed(() => {
 
 <template>
   <div class="p-wrap">
-    <div class="p-head">
-      <button class="icon-btn" @click="router.push('/parent/home')">‹</button>
-      <div class="p-title">🔒 数据与隐私中心（P07）</div>
-    </div>
-
     <div class="p-card">
       <h3>孩子数据总览</h3>
       <div class="stat-cards">

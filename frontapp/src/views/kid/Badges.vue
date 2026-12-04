@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import { store, ownsSku } from '../../store'
 import { BADGES } from '../../data/badges'
 import { SKUS } from '../../data/shop'
-import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 
 const router = useRouter()
@@ -18,7 +17,6 @@ function badgeDate(id: string) { return store.badges[id] ? store.badges[id].slic
 
 <template>
   <div class="page">
-    <KidTopBar title="🏅 徽章与图鉴" />
 
     <div class="card">
       <div class="plan-title">已收集 {{ unlockedCount }}/{{ BADGES.length }} 枚徽章</div>

@@ -5,7 +5,6 @@ import { store, nowIso, toast } from '../../store'
 import { applyBadges } from '../../logic'
 import { track, EV } from '../../track'
 import { speak, sfx } from '../../voice'
-import KidTopBar from '../../components/KidTopBar.vue'
 
 const router = useRouter()
 const band = computed(() => store.child?.ageBand || '5-6')
@@ -78,7 +77,6 @@ function retake() {
 
 <template>
   <div class="page">
-    <KidTopBar title="🧭 专注力基线测评" />
 
     <!-- 已完成：结果卡（无分数标签，只讲起点） -->
     <div v-if="store.assessment" class="card" style="text-align: center;">

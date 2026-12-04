@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
 import { store, nowIso } from '../../store'
 import { syncControls } from '../../native/bridge'
 import { track, EV } from '../../track'
 
-const router = useRouter()
 
 function setCtrl(key: string, value: any) {
   const from = (store.controls as any)[key]
@@ -35,11 +33,6 @@ function toggleDay(d: number) {
 
 <template>
   <div class="p-wrap">
-    <div class="p-head">
-      <button class="icon-btn" @click="router.push('/parent/home')">‹</button>
-      <div class="p-title">⏱️ 管控设置（P05）</div>
-    </div>
-
     <div class="p-card">
       <h3>使用时长的管控</h3>
       <div class="field">

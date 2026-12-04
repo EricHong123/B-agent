@@ -18,11 +18,6 @@ function doReset() {
 
 <template>
   <div class="p-wrap">
-    <div class="p-head">
-      <button class="icon-btn" @click="router.push('/parent/home')">‹</button>
-      <div class="p-title">ℹ️ 关于与合规公示（P08）</div>
-    </div>
-
     <div class="p-card">
       <h3>产品信息</h3>
       <div class="set-row"><span>产品</span><b>{{ CONFIG.productName }}（MVP 原型）</b></div>

@@ -6,7 +6,6 @@ import { LESSONS } from '../../data/lessons'
 import { nextLessonId } from '../../logic'
 import { speak, sfx } from '../../voice'
 import { track, EV } from '../../track'
-import KidTopBar from '../../components/KidTopBar.vue'
 
 const router = useRouter()
 const s = computed(() => (store.lastSettle || {}) as any)
@@ -36,7 +35,6 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
 
 <template>
   <div class="page">
-    <KidTopBar :back="false" title="课程完成" />
 
     <div class="card settle-card">
       <template v-if="s.queued">

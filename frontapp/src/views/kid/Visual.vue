@@ -8,7 +8,6 @@ import { SKIN_THEME } from '../../data/shop'
 import { sfx, speak } from '../../voice'
 import { isMember } from '../../logic'
 import { track, EV } from '../../track'
-import KidTopBar from '../../components/KidTopBar.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
 
 const gate = ref<'' | 'daily' | 'member'>('')
@@ -293,7 +292,6 @@ onUnmounted(() => {
 
 <template>
   <div class="page">
-    <KidTopBar title="👀 视觉训练" />
 
     <div v-if="task === 'free'" class="tabs">
       <button class="tab" :class="{ on: tab === 'spotdiff' }" @click="tab = 'spotdiff'">🔍 找不同</button>

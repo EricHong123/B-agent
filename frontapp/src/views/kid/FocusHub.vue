@@ -7,7 +7,6 @@ import { CONFIG } from '../../data/config'
 import { bestSchulteTimeSec, schulteTrend, isMember } from '../../logic'
 import { speak } from '../../voice'
 import { track, EV } from '../../track'
-import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
 
@@ -64,7 +63,6 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <KidTopBar title="🎯 专注力训练馆" />
 
     <div class="card warmup-card">
       <div class="plan-title">🔥 今日热身 <span class="plan-tag">完成后再上课 · 乐智币 ×1.2</span></div>

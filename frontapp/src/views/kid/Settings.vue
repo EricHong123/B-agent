@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { store } from '../../store'
 import { CONFIG } from '../../data/config'
-import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 
 const router = useRouter()
@@ -24,7 +23,6 @@ function checkPin() {
 
 <template>
   <div class="page">
-    <KidTopBar title="⚙️ 设置" />
 
     <div class="card">
       <div class="set-row">
