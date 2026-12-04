@@ -39,9 +39,8 @@ async function fetchMe() {
   loadErr.value = ''
   const token = opsToken()
   if (!token) {
-    // 内存与存储都没有会话 → 明确提示原因，而不是静默弹回登录页
-    loadErr.value = '未检测到登录会话（可能因浏览器拦截了本地存储）。请重新登录。'
-    ready.value = false
+    // 无会话：必须有明确出路——直接去登录页（不能停在死路上）
+    router.replace('/admin/login')
     return
   }
   const r = await opsCall('/me')

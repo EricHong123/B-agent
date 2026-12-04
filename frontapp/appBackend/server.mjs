@@ -323,6 +323,12 @@ loadDb()
 
 /* ==== v1.13.0 运营管理平台 /api/ops/*（独立入口：ops token 鉴权，与用户 App 会话完全分离） ==== */
 
+/** ops 请求审计日志（不含密码/完整 token，仅指纹）：便于定位会话问题 */
+function opsLog(req, url, token, extra = '') {
+  const fp = token ? `${token.slice(0, 6)}…(len ${token.length})` : 'MISSING'
+  console.log(`[ops] ${req.method} ${url.pathname} token=${fp}${extra ? ' ' + extra : ''}`)
+}
+
 /** ops 鉴权：Bearer → 管理员 + 能力位；cap 非空时校验角色白名单 */
 function opsAuth(req, res, cap = '') {
   const h = req.headers.authorization || ''
@@ -337,9 +343,13 @@ function opsAuth(req, res, cap = '') {
   return me
 }
 
-route('POST', '/api/ops/login', (q, res, body) => {
+route('POST', '/api/ops/login', (q, res, body, doc, params, req) => {
   const r = OPS.opsLogin(body?.username, body?.password)
-  if (!r.ok) return json(res, r.reason === 'locked' ? 423 : 401, r)
+  if (!r.ok) {
+    console.warn(`[ops] 登录失败 ${body?.username || '?'} → ${r.reason}`)
+    return json(res, r.reason === 'locked' ? 423 : 401, r)
+  }
+  console.log(`[ops] 登录成功 ${r.admin.username}（${r.admin.role}）`)
   json(res, 200, r)
 }, { needAuth: false })
 

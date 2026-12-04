@@ -33,49 +33,55 @@ function readStored(): string | null {
   }
 }
 
-/** 当前 ops 会话 token：内存优先，内存为空时尝试从存储恢复（仅一次） */
+/** 本地存储是否可用（登录页据此提示「刷新后需重新登录」） */
+export function opsStorageAvailable(): boolean {
+  try {
+    const k = '__lezhi_ops_probe__'
+    localStorage.setItem(k, '1')
+    localStorage.removeItem(k)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 当前 ops 会话 token：globalThis 优先，为空时尝试从本地存储恢复 */
 export function opsToken(): string | null {
-  if (currentToken) return currentToken
+  if (sess.token) return sess.token
   const stored = readStored()
   if (stored) {
-    currentToken = stored
+    sess.token = stored
     note('会话已从本地存储恢复')
   }
-  return currentToken
+  return sess.token
 }
 
 export function saveOpsToken(t: string): void {
-  currentToken = t
-  note('登录成功，会话已写入内存')
+  sess.token = t
+  note('登录成功，会话已写入')
   try {
     localStorage.setItem(OPS_TOKEN_KEY, t)
   } catch {
-    note('会话写入 localStorage 失败 → 本次刷新后需重新登录')
+    note('写入 localStorage 失败 → 刷新后需重新登录')
   }
 }
 
 export function clearOpsToken(): void {
-  currentToken = null
+  sess.token = null
   try {
     localStorage.removeItem(OPS_TOKEN_KEY)
   } catch { /* noop */ }
 }
 
-// 开发服务器热更新会重置模块状态（内存 token 丢失 → 表现为「登录着突然被退出」）。
-// 自接受 HMR 更新：改本文件及其依赖时保留会话状态，不触发整页重载。
-if (typeof import.meta !== 'undefined' && (import.meta as any).hot) {
-  ;(import.meta as any).hot.accept(() => {})
-}
-
-/** 跨标签页：其他标签退出/登录时同步本标签状态 */
+// 跨标签页：其他标签退出/登录时同步本标签状态
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== OPS_TOKEN_KEY) return
     if (e.newValue) {
-      currentToken = e.newValue
+      sess.token = e.newValue
       note('其他标签页登录 → 已同步')
     } else {
-      currentToken = null
+      sess.token = null
       note('其他标签页退出 → 本标签同步')
     }
   })
