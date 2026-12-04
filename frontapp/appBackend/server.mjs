@@ -181,8 +181,11 @@ route('POST', '/api/training/submit', (q, res, body, doc) => {
   json(res, 200, D.gradeTraining(doc, body || {}, { replay: false }))
 })
 
-// v1.2.0 训练参数自适应（舒尔特格数推荐：测评基线 + 会员上限 + 近 7 天表现升档；规则见 domain.trainingParams）
+// v1.2.0 训练参数自适应（舒尔特格数推荐：测评基线 + 会员上限 + 近 7 天表现升档；
+// v2.1 P1-01 扩展 spotdiff 差异数 / tracking 速度倍率——规则见 domain.trainingParams）
 route('GET', '/api/training/params', (q, res, body, doc) => json(res, 200, D.trainingParams(doc)))
+// v2.1 P1-01 画像驱动推荐位：复习建议（弱题型→已完课）+ 主线下一课 + 全清庆祝（无 PII）
+route('GET', '/api/advice', (q, res, body, doc) => json(res, 200, D.nextLessonAdvice(doc)))
 
 route('POST', '/api/assessment', (q, res, body, doc) => {
   json(res, 200, D.enrollAssessment(doc, body || {}))

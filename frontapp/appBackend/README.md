@@ -1,12 +1,13 @@
 # appBackend · 乐智乐学后端 API
 
-> 状态：v1.4.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
+> 状态：v1.8.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
 > 定位：**所有流程的服务端权威层**——星级/乐智币/徽章/配额门禁/会员/解锁码/管控/报告全部由服务端裁决；
 > 前端（`frontapp/src`）经 vite 代理 `/api` 调用本服务，后端离线时前端自动降级本地模拟（PRD §6.6 离线兜底）。
 > v1.1.0：内容接口答案剥离 + 逐题判分 run-log 权威结算 + 监护密码找回（PRD §6.9；冒烟 `scripts/smoke-v11.mjs`）。
 > v1.2.0：自适应学习首增量——能力画像 + 动态题序 + 训练参数推荐（PRD §6.10；冒烟 `scripts/smoke-v2p1.mjs`）。
 > v1.3.0：专注力报告 2.0——掌握地图/14 天曲线/坚持度/月粒度 + demoMode 正式模式 fail-closed（PRD §6.11；冒烟 `scripts/smoke-v2p3.mjs`）。
 > v1.4.0：健康学习页支撑——guardLog 护栏执行记录（时段+防刷拒绝留痕，无 PII、上限 50 条；PRD §6.12；冒烟 `scripts/smoke-v21p2.mjs`）。
+> v1.8.0：自适应收尾——trainingParams 扩展 spotdiff/tracking 参数化 + `/api/advice` 画像驱动推荐位（PRD §6.16；`smoke-v2p1.mjs` 10→14 项）。
 
 ## 环境模式（v1.0.0）
 
@@ -60,7 +61,8 @@ appBackend/
 | POST | `/api/lessons/check` | ✓ | **逐题作答上报**（v1.1.0）：服务端依内容答案独立判定 8 题型并留痕（每档案 20 个 run）；结算时 run-log 为权威 |
 | POST | `/api/lessons/submit` | ✓ | **课程结算**：有 run-log → 服务端重算（忽略申报值）；不完整 → `run_log_incomplete`；正式模式无留痕 → `run_log_required`；否则形状校验 → 星级重算 → 门禁/配额/时段裁决 → 币+徽章发放（幂等 clientRunId） |
 | POST | `/api/training/submit` | ✓ | **训练结算**：免费额度/每日上限/高阶变体会员门禁 → 首局币+徽章（幂等） |
-| GET | `/api/training/params` | ✓ | **训练参数自适应**（v1.2.0）：舒尔特格数推荐（测评基线 + 会员上限 + 近 7 天表现升档；规则全可解释） |
+| GET | `/api/training/params` | ✓ | **训练参数自适应**（v1.2.0；v2.1 P1-01 扩展）：舒尔特格数 + spotdiff 差异数（3→4，会员）+ tracking 速度倍率（1.0→1.25，会员）；统一规则：基线→会员上限→近 7 天达标升档，全可解释 |
+| GET | `/api/advice` | ✓ | **画像驱动推荐位**（v2.1 P1-01）：`advice[]` = review（弱题型→已完课复习）/ continue（主线下一课，顺序解锁+会员门禁）/ celebrate（全清）；无 PII，无新增存储 |
 | POST | `/api/assessment` | ✓ | 基线测评登记（fb_assessment 徽章依赖） |
 | POST | `/api/membership/purchase` | ✓ | 购买会员（服务端模拟支付；时长叠加；生产改渠道验签后发放） |
 | POST | `/api/membership/redeem` | ✓ | **解锁码兑换**（服务端唯一权威：宽容匹配/每码每档案一次/时长叠加；422=invalid/used） |

@@ -382,10 +382,13 @@ export function adaptivePracticeOrder(doc, lesson) {
   return base.slice().sort((a, b) => rank(a) - rank(b) || a - b)
 }
 
-/** 训练参数自适应（v1.2.0 首步：舒尔特格数；spotdiff/tracking 参数化留 v2.1）。
-    规则：测评基线（startSize）→ 会员上限（6×6 权益不变）→ 近 7 天 ≥3 次完成且最佳用时达标 → 升一档。
-    达标线为产品调参常量（PAR_SEC），可解释可调。 */
+/** 训练参数自适应（v1.2.0 舒尔特格数；v2.1 P1-01 扩展 spotdiff/tracking 参数化）。
+    规则统一：基线 → 会员上限 → 近 7 天 ≥3 次完成且达标 → 升一档；达标线为产品调参常量，可解释可调。
+    spotdiff：差异数 3→4（升档线：找全 3 处 + 失误≤1 + 90s 内；非会员 cap 恒 3）
+    tracking：目标速度倍率 1.0→1.25（升档线：跟随率≥80% + 丢失≤2 次；非会员 cap 恒 1.0，高速变体是会员权益） */
 const SCHULTE_PAR_SEC = { 3: 45, 4: 90, 5: 150, 6: 240 }
+const SPOTDIFF_PAR_SEC = 90
+const TRACKING_PAR = { followRate: 80, losses: 2, fastSpeed: 1.25 }
 export function trainingParams(doc, now = new Date()) {
   const member = isMemberDoc(doc, now)
   const a = doc.assessment
@@ -397,12 +400,80 @@ export function trainingParams(doc, now = new Date()) {
     if (member) cap = 6
   }
   const week = now.getTime() - 7 * 86400 * 1000
-  const recent = (doc.training || []).filter((t) => t.game === 'schulte' && t.done && Date.parse(t.ts || 0) >= week)
+  const recentOf = (game) => (doc.training || []).filter((t) => t.game === game && t.done && Date.parse(t.ts || 0) >= week)
+  const recent = recentOf('schulte')
   if (recent.length >= 3) {
     const best = Math.min(...recent.map((t) => t.metrics?.timeSec ?? Infinity))
     if (best <= (SCHULTE_PAR_SEC[rec] ?? Infinity)) rec = Math.min(rec + 1, cap)
   }
-  return { schulte: { recommendedSize: rec, capSize: cap }, parSec: SCHULTE_PAR_SEC }
+  // spotdiff：非会员 cap 恒 3；会员 cap 4，近绩达标升档
+  let sdRec = 3
+  const sdCap = member ? 4 : 3
+  const sdRecent = recentOf('spotdiff')
+  if (sdRecent.length >= 3 && member) {
+    const okRun = sdRecent.some((t) => (t.metrics?.found ?? 0) >= 3 && (t.metrics?.mistakes ?? 9) <= 1 && (t.metrics?.timeSec ?? Infinity) <= SPOTDIFF_PAR_SEC)
+    if (okRun) sdRec = sdCap
+  }
+  // tracking：非会员 cap 恒 1.0；会员 cap 1.25（高速变体），近绩达标升档
+  let trRec = 1
+  const trCap = member ? TRACKING_PAR.fastSpeed : 1
+  const trRecent = recentOf('tracking')
+  if (trRecent.length >= 3 && member) {
+    const okRun = trRecent.some((t) => (t.metrics?.followRate ?? 0) >= TRACKING_PAR.followRate && (t.metrics?.losses ?? 99) <= TRACKING_PAR.losses)
+    if (okRun) trRec = trCap
+  }
+  return {
+    schulte: { recommendedSize: rec, capSize: cap },
+    spotdiff: { recommendedDiffs: sdRec, capDiffs: sdCap },
+    tracking: { recommendedSpeed: trRec, capSpeed: trCap },
+    parSec: SCHULTE_PAR_SEC,
+    spotParSec: SPOTDIFF_PAR_SEC,
+    trackingPar: TRACKING_PAR
+  }
+}
+
+/** v2.1 P1-01 画像驱动「下一课推荐」（推荐位数据源）：
+    ① review——画像弱题型（buildProfile 同口径：尝试≥2 且错误率≥40%）映射到含该题型且已完课的课；
+    ② continue——主线下一课（顺序解锁 + 会员门禁，与前端 lessonNodes 口径一致）；
+    ③ celebrate——全部完课且无弱型。纯推导，无 PII。 */
+export function nextLessonAdvice(doc, now = new Date()) {
+  const profile = buildProfile(doc, now)
+  const weakTypes = Object.entries(profile.types)
+    .filter(([, s]) => s.weak && s.attempts >= 2)
+    .sort((a, b) => a[1].accuracy - b[1].accuracy)
+  const recs = doc.lessonRecords || {}
+  const member = isMemberDoc(doc, now)
+  const advice = []
+  // ① 复习建议：弱题型 → 命中弱型最多的一节已完课（并列取完成时间较新者）
+  if (weakTypes.length) {
+    let best = null
+    for (const [id, r] of Object.entries(recs)) {
+      const lesson = lessonById(id)
+      if (!lesson) continue
+      const tset = new Set([lesson.introQ, ...lesson.practice, ...lesson.test].map((q) => q?.type).filter(Boolean))
+      const hits = weakTypes.filter(([t]) => tset.has(t))
+      if (!hits.length) continue
+      const key = hits.length * 1e13 + Date.parse(r.completedAt || 0)
+      if (!best || key > best.key) best = { key, lessonId: id, types: hits.map(([t, s]) => ({ type: t, accuracy: s.accuracy })) }
+    }
+    if (best) advice.push({ kind: 'review', lessonId: best.lessonId, types: best.types })
+  }
+  // ② 主线下一课：单元会员门禁 + 顺序解锁（前一课 stars≥1，与前端 lessonNodes 同口径）
+  const lessons = LESSONS.slice().sort((a, b) => a.unit - b.unit || a.idx - b.idx)
+  for (const l of lessons) {
+    if (l.unit > 1 && !member) continue // 非会员不可见会员单元（儿童端不出现价格）
+    if ((recs[l.id]?.stars ?? 0) >= 1) continue
+    if (l.idx > 1) {
+      const prev = lessons.find((x) => x.unit === l.unit && x.idx === l.idx - 1)
+      if (prev && (recs[prev.id]?.stars ?? 0) < 1) continue // 前置未过 → 锁定跳过
+    }
+    advice.push({ kind: 'continue', lessonId: l.id })
+    break
+  }
+  // ③ 全清且无建议 → 庆祝；否则无内容时返回空（前端不显示推荐位）
+  const allDone = lessons.filter((l) => l.unit === 1 || member).every((l) => (recs[l.id]?.stars ?? 0) >= 1)
+  if (!advice.length && allDone) advice.push({ kind: 'celebrate' })
+  return { advice, builtAt: nowIso(now) }
 }
 
 /* ---- v2.1 P2 护栏执行记录：保护性拒绝（时段/上限/防刷）在服务端留痕，家长端「健康学习」页可查。

@@ -12,9 +12,26 @@ import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
 import Companion from '../../components/Companion.vue'
 import { STICKERS, earnedStickerIds } from '../../sticker'
+import { backendOnline, apiCall } from '../../backendClient'
 
 const router = useRouter()
 const plan = computed(() => getDailyPlan())
+// v2.1 P1-01 推荐位：画像驱动（服务端 /advice：弱型复习 + 主线下一课 + 全清庆祝；离线不显示）
+const advice = ref<any[]>([])
+async function loadAdvice() {
+  if (!backendOnline()) return
+  try {
+    const r: any = await apiCall('/advice')
+    advice.value = Array.isArray(r?.data?.advice) ? r.data.advice : []
+  } catch { advice.value = [] }
+}
+function adviceLesson(id?: string) {
+  const l = LESSONS.find((x) => x.id === id)
+  return l ? l.title : ''
+}
+function adviceStop(id?: string) {
+  return LESSONS.find((x) => x.id === id)?.stop || ''
+}
 // v2.1 P4-02 贴纸册：完课即点亮（纯推导，零上传）
 const earnedIds = computed(() => earnedStickerIds(store.lessonRecords as Record<string, { stars: number }>))
 function cheerSticker(s: (typeof STICKERS)[number]) {
@@ -67,6 +84,7 @@ function startToday() {
 
 onMounted(() => {
   speak(`欢迎回来！${store.child ? store.child.nickname + '，' : ''}今天先热身专注力，再开始新课程吧`)
+  loadAdvice()
 })
 </script>
 
@@ -91,6 +109,24 @@ onMounted(() => {
       <div v-if="!member" class="free-note">
         免费体验：每天 1 课 + 1 次训练 · <button class="link-btn" @click="openGate('member')">👑 开通会员不限量</button>
       </div>
+    </div>
+
+    <!-- v2.1 P1-01 推荐位：画像驱动「为你复习 / 下一课 / 全清庆祝」（离线不显示） -->
+    <div v-if="advice.length" class="card advice-card">
+      <template v-if="advice[0].kind === 'review'">
+        <div class="adv-title">💡 练习建议</div>
+        <div class="adv-text">再练练「{{ adviceLesson(advice[0].lessonId) }}」，上次这类题错得多，练完会更稳！</div>
+        <button class="btn btn-primary" @click="openLesson(advice[0].lessonId)">去练一练</button>
+      </template>
+      <template v-else-if="advice[0].kind === 'continue'">
+        <div class="adv-title">💡 下一课</div>
+        <div class="adv-text">{{ adviceStop(advice[0].lessonId) ? adviceStop(advice[0].lessonId) + ' · ' : '' }}「{{ adviceLesson(advice[0].lessonId) }}」在等你！</div>
+        <button class="btn btn-primary" @click="openLesson(advice[0].lessonId)">出发</button>
+      </template>
+      <template v-else>
+        <div class="adv-title">🎉 全部通关！</div>
+        <div class="adv-text">每节课都完成了，坚持每天热身专注力，乐乐为你骄傲！</div>
+      </template>
     </div>
 
     <!-- v2.1 P4-01 学习伙伴：成长只来自学习行为，无购买入口 -->
@@ -171,6 +207,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* v2.1 P1-01 推荐位 */
+.advice-card { padding: 12px 16px; margin-bottom: 12px; border: 2px dashed #ffe1a8; background: #fffdf6; }
+.adv-title { font-size: 13px; font-weight: 900; color: #9a6b1f; }
+.adv-text { font-size: 12px; color: #667; margin: 4px 0 8px; line-height: 1.5; }
 /* v2.1 P4-02 U1 故事线卡 */
 .journey-card { padding: 12px 16px; margin-bottom: 12px; }
 .j-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 900; }

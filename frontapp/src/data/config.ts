@@ -4,7 +4,7 @@ export const IS_DEV = import.meta.env.DEV
 
 export const CONFIG = {
   productName: '乐智乐学',
-  version: '1.7.0',
+  version: '1.8.0',
   ageTip: '适龄提示：本产品面向 5–8 岁儿童设计，建议家长陪同使用并合理管控时长',
   // 备案信息：正式上架前须取得真实编号并替换（上线前置条件，见 plans/lezhi-lelexue-production-readiness.md）
   filing: {

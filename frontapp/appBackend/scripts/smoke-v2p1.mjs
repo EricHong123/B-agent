@@ -82,5 +82,59 @@ console.log('== 4) 未登录 401 / 会员内容门禁不受题序影响 ==')
   ok('非会员 U2 → 403', u2.status === 403, String(u2.status))
 }
 
+console.log('== 5) v2.1 P1-01 训练参数化：spotdiff 差异数 / tracking 速度倍率 ==')
+{
+  const t = await register(`138${S.slice(1)}5`, '5555')
+  let p = (await j(`${B}/training/params`, { headers: auth(t) })).data
+  ok('非会员基线：spotdiff 3 处/上限 3，tracking 1.0/上限 1.0',
+    p.spotdiff?.recommendedDiffs === 3 && p.spotdiff?.capDiffs === 3 &&
+    p.tracking?.recommendedSpeed === 1 && p.tracking?.capSpeed === 1, JSON.stringify(p))
+  await j(`${B}/membership/redeem`, { method: 'POST', headers: auth(t), body: JSON.stringify({ code: 'LEZHI-VIP-7D' }) })
+  for (let i = 0; i < 3; i++) {
+    await j(`${B}/training/submit`, {
+      method: 'POST', headers: auth(t),
+      body: JSON.stringify({
+        clientRunId: `smoke_p5a_${i}_${Date.now().toString(36)}`, game: 'spotdiff', size: 0, mode: 'orchard',
+        task: 'free', done: true, ts: new Date().toISOString(), metrics: { found: 3, timeSec: 60, hints: 0, mistakes: 0 }
+      })
+    })
+    await j(`${B}/training/submit`, {
+      method: 'POST', headers: auth(t),
+      body: JSON.stringify({
+        clientRunId: `smoke_p5b_${i}_${Date.now().toString(36)}`, game: 'tracking', size: 0, mode: 'lissajous',
+        task: 'free', done: true, ts: new Date().toISOString(), metrics: { followRate: 90, losses: 1, avgDev: 4, timeSec: 20 }
+      })
+    })
+  }
+  p = (await j(`${B}/training/params`, { headers: auth(t) })).data
+  ok('会员近绩达标：spotdiff 升 4 处、tracking 升 1.25×',
+    p.spotdiff.recommendedDiffs === 4 && p.spotdiff.capDiffs === 4 && p.tracking.recommendedSpeed === 1.25, JSON.stringify(p))
+}
+
+console.log('== 6) v2.1 P1-01 画像驱动推荐位 /api/advice ==')
+{
+  const t = await register(`138${S.slice(1)}6`, '6666')
+  let a = (await j(`${B}/advice`, { headers: auth(t) })).data
+  ok('新用户 → continue u1l1（会员单元不出现）',
+    a?.advice?.length === 1 && a.advice[0].kind === 'continue' && a.advice[0].lessonId === 'u1l1', JSON.stringify(a?.advice))
+  // 完课 u1l1（正常成绩，解锁 u1l2）
+  await j(`${B}/lessons/submit`, {
+    method: 'POST', headers: auth(t),
+    body: JSON.stringify({
+      clientRunId: `smoke_p6_done_${Date.now().toString(36)}`, lessonId: 'u1l1', configVersion: 1,
+      startedAt: new Date(Date.now() - 400000).toISOString(), finishedAt: new Date().toISOString(),
+      durationSec: 400, practiceFirstTryCorrect: 3, practiceTotal: 3,
+      testCorrect: 2, testTotal: 2, hints: 0
+    })
+  })
+  const rid = `smoke_p6_${Date.now().toString(36)}`
+  await wrongCheck(t, rid, 'practice', 0)
+  await wrongCheck(t, rid, 'practice', 0)
+  a = (await j(`${B}/advice`, { headers: auth(t) })).data
+  ok('弱题型（countPick×2 错）→ review u1l1 + continue u1l2',
+    a?.advice?.some((x) => x.kind === 'review' && x.lessonId === 'u1l1' && x.types?.some((y) => y.type === 'countPick')) &&
+    a?.advice?.some((x) => x.kind === 'continue' && x.lessonId === 'u1l2'), JSON.stringify(a?.advice))
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

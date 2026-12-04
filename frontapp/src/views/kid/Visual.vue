@@ -8,6 +8,7 @@ import { SKIN_THEME } from '../../data/shop'
 import { sfx, speak } from '../../voice'
 import { isMember } from '../../logic'
 import { track, EV } from '../../track'
+import { backendOnline, apiCall } from '../../backendClient'
 import UnlockGate from '../../components/UnlockGate.vue'
 
 const gate = ref<'' | 'daily' | 'member'>('')
@@ -68,6 +69,8 @@ const sdHintIdx = ref(-1)
 const sdShakeCell = ref(-1)
 const sdPhase = ref<'idle' | 'play' | 'result'>('idle')
 const sdResult = ref<any>(null)
+// v2.1 P1-01 参数化：找不同差异数（服务端推荐 3→4，会员达标升档；离线保持 3）
+const sdDiffs = ref(3)
 let sdTimer: number | null = null
 
 const sdCapped = () => (store.daily.trainCount['spotdiff'] || 0) >= CONFIG.caps.spotdiff
@@ -75,7 +78,8 @@ const sdCapped = () => (store.daily.trainCount['spotdiff'] || 0) >= CONFIG.caps.
 function genScene() {
   const pool = shuffle([...THEMES[currentTheme()]])
   const base = pool.slice(0, 16)
-  const idxs = shuffle(Array.from({ length: 16 }, (_, i) => i)).slice(0, 3)
+  const nDiffs = Math.min(Math.max(sdDiffs.value, 3), 4)
+  const idxs = shuffle(Array.from({ length: 16 }, (_, i) => i)).slice(0, nDiffs)
   const alt = base.map((e, i) => {
     if (!idxs.includes(i)) return e
     const cands = pool.filter((x) => x !== e)
@@ -119,7 +123,7 @@ function tapSdCell(i: number) {
   if (diffs.value.includes(i)) {
     found.value.push(i)
     sfx('ok')
-    if (found.value.length >= 3) finishSpot(true)
+    if (found.value.length >= Math.min(Math.max(sdDiffs.value, 3), 4)) finishSpot(true)
   } else {
     sdMistakes.value += 1
     sfx('err')
@@ -162,6 +166,8 @@ async function finishSpot(done: boolean) {
 const TR_DURATION = 20
 // 高阶路径 = 会员高级变体（PRD §6.3）：更快 + 更小跟随判定半径
 const trHard = ref(false)
+// v2.1 P1-01 参数化：基础版速度倍率（服务端推荐 1→1.25，会员达标升档；离线保持 1）
+const trSpeed = ref(1)
 const trMode = () => (trHard.value ? 'lissajous-hard' : 'lissajous')
 function toggleHard() {
   if (!member.value) {
@@ -219,7 +225,8 @@ function trLoop(now: number) {
   const dt = now - trLast
   trLast = now
   const tRaw = (now - trT0) / 1000
-  const t = tRaw * (trHard.value ? 1.45 : 1)
+  // v2.1 P1-01 参数化：会员近绩达标后基础版提速 1.25×（高速变体仍是手动开关）
+  const t = tRaw * (trHard.value ? 1.45 : trSpeed.value)
   const x = 50 + 32 * Math.sin(t * 0.9 + 0.6) * Math.cos(t * 0.23)
   const y = 50 + 30 * Math.sin(t * 1.3)
   trTarget.value = { x, y }
@@ -279,6 +286,15 @@ function retry() {
 }
 
 onMounted(() => {
+  // v2.1 P1-01 拉取训练参数（找不同差异数/追踪速度倍率；离线或失败保持本地默认）
+  if (backendOnline()) {
+    apiCall('/training/params').then((r) => {
+      const d = r.data?.spotdiff?.recommendedDiffs
+      if (typeof d === 'number' && d >= 3 && d <= 4) sdDiffs.value = d
+      const s = r.data?.tracking?.recommendedSpeed
+      if (typeof s === 'number' && s >= 1 && s <= 1.25) trSpeed.value = s
+    }).catch(() => { /* 降级：保持默认 */ })
+  }
   if (task === 'assessment' || task === 'warmup') {
     if (tab.value === 'tracking') startTracking()
     else startSpot()
@@ -303,7 +319,7 @@ onUnmounted(() => {
       <div v-if="sdPhase === 'idle'" class="card" style="text-align: center;">
         <div class="plan-title">🔍 找不同 · {{ THEME_NAMES[currentTheme()] }}主题</div>
         <p class="hint-text" style="margin: 8px 0 14px;">
-          两幅图里藏着 <b>3 处不同</b>，90 秒内把它们都点出来！可以用 2 次提示。
+          两幅图里藏着 <b>{{ sdDiffs }} 处不同</b>，90 秒内把它们都点出来！可以用 2 次提示。
           <template v-if="task === 'free'">今日还可玩 {{ Math.max(0, CONFIG.caps.spotdiff - (store.daily.trainCount['spotdiff'] || 0)) }} 局。</template>
         </p>
         <button class="btn btn-primary btn-big" :disabled="task === 'free' && sdCapped()" @click="startSpot">
@@ -314,7 +330,7 @@ onUnmounted(() => {
       <template v-else>
         <div class="sd-hud">
           <span class="gh-chip">⏱ {{ sdTime }}s</span>
-          <span class="gh-chip">已找到 {{ found.length }}/3</span>
+          <span class="gh-chip">已找到 {{ found.length }}/{{ sdDiffs }}</span>
           <span class="gh-chip">❌ {{ sdMistakes }}</span>
           <button class="btn btn-ghost" style="min-height: 40px; padding: 6px 14px;" :disabled="sdHintsLeft <= 0 || sdPhase !== 'play'" @click="useSdHint">
             💡 提示 ×{{ sdHintsLeft }}
@@ -342,7 +358,7 @@ onUnmounted(() => {
 
         <div v-if="sdPhase === 'result' && sdResult" class="card result-panel">
           <div class="rp-msg">{{ sdResult.done ? '🎉 全部找到！' : '⏰ 时间到！' }}</div>
-          <div class="rp-time">{{ sdResult.found }}/3 处</div>
+          <div class="rp-time">{{ sdResult.found }}/{{ sdDiffs }} 处</div>
           <div class="rp-sub">用时 {{ sdResult.timeUsed }} 秒 · 提示 {{ sdResult.hints }} 次 · 误点 {{ sdResult.mistakes }} 次</div>
           <div class="rp-btns">
             <button v-if="task !== 'assessment'" class="btn btn-ghost" @click="retry">再玩一次</button>
