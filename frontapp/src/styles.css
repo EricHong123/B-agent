@@ -1,7 +1,10 @@
-/* ===== 乐智乐学 MVP 原型 · 设计系统 v2 =====
+/* ===== 乐智乐学 MVP 原型 · 设计系统 v4「浅底白卡」 =====
    品牌色对齐应用图标：小狐橙 #FF8A3D / 天空蓝 #8ECDF7 / 星星黄 #FFD166
+   v4 参考同类儿童教育 App（Khan Academy Kids / 叫叫阅读等）定调：
+   浅色干净底 + 白色大圆角卡 + 发丝描边 + 粉彩圆形图标座 + 克制高亮；
+   顶栏改实色白底毛玻璃，画布改实色，从机制上消除「渐变对齐」接缝类变形。
    结构：Tokens → 基础与桌面容器 → 组件 → 页面 → 家长端 → 动效 → 可访问性
-   兼容：v1 全部类名保留；--primary 等旧变量名保留为品牌色别名 */
+   兼容：v1–v3 全部类名保留；--primary 等旧变量名保留为品牌色别名 */
 
 :root {
   /* 品牌三色（与应用图标一致） */
@@ -34,8 +37,8 @@
   --p-blue: #2f6fd0;
 
   /* 尺度 */
-  --shadow: 0 6px 20px rgba(63, 47, 40, 0.08);
-  --shadow-lg: 0 16px 44px rgba(63, 47, 40, 0.14);
+  --shadow: 0 4px 14px rgba(63, 47, 40, 0.06);
+  --shadow-lg: 0 14px 36px rgba(63, 47, 40, 0.12);
   --tap: 60px;
   --shell: 520px; /* 手机内容列宽 */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -52,25 +55,9 @@ body {
   margin: 0;
   font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Hiragino Sans GB', 'Microsoft YaHei', 'YouYuan', system-ui, -apple-system, sans-serif;
   color: var(--ink);
-  /* 外层场景：天空蓝 → 奶油，桌面预览时呈现「App 画布」感 */
-  background:
-    radial-gradient(1200px 500px at 85% -80px, rgba(255, 255, 255, 0.55), transparent 60%),
-    radial-gradient(900px 420px at -10% 30%, rgba(142, 205, 247, 0.25), transparent 65%),
-    linear-gradient(180deg, #cfe9fb 0%, #e8f4fd 22%, #fdf3e0 55%, var(--bg) 100%);
+  /* v4：外层收敛为干净浅色底（对标同类儿童教育 App 的「轻底白卡」），去掉云层装饰降噪 */
+  background: linear-gradient(180deg, #e9f2fa 0%, #f2f6fa 26%, #f7f5f0 60%, #f6f2ea 100%);
   background-attachment: fixed;
-}
-/* 装饰云层（纯 CSS，无图片资产） */
-body::before {
-  content: '';
-  position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background:
-    radial-gradient(90px 34px at 12% 12%, rgba(255,255,255,0.75), transparent 70%),
-    radial-gradient(130px 44px at 22% 16%, rgba(255,255,255,0.6), transparent 70%),
-    radial-gradient(70px 26px at 78% 8%, rgba(255,255,255,0.65), transparent 70%),
-    radial-gradient(110px 38px at 88% 13%, rgba(255,255,255,0.5), transparent 70%),
-    radial-gradient(3px 3px at 30% 34%, rgba(255,209,102,0.8), transparent 100%),
-    radial-gradient(2.5px 2.5px at 64% 26%, rgba(255,209,102,0.7), transparent 100%),
-    radial-gradient(3px 3px at 48% 44%, rgba(142,205,247,0.7), transparent 100%);
 }
 #app { min-height: 100%; position: relative; z-index: 1; }
 
@@ -78,18 +65,18 @@ body::before {
 .app-root {
   max-width: var(--shell); margin: 0 auto; padding: 0 14px 104px; position: relative;
   min-height: 100vh;
-  /* v3：起始色改为不透明且与 .app-head 完全一致（#fff6e6），头部与画布无缝 */
-  background: linear-gradient(180deg, #fff6e6, var(--bg) 340px);
+  /* v4：实色底（无渐变）——顶栏与画布不再依赖「渐变色对齐」，从机制上杜绝接缝/错位 */
+  background: #fffdf8;
 }
 @media (min-width: 640px) {
-  body { padding: 22px 0; }
+  body { padding: 20px 0; }
   .app-root {
-    min-height: calc(100vh - 44px);
-    border-radius: 30px;
+    min-height: calc(100vh - 40px);
+    border-radius: 26px;
     box-shadow: var(--shadow-lg), 0 0 0 1px rgba(63, 47, 40, 0.05);
   }
-  /* 桌面外壳 30px 圆角：头部作为最顶元素贴合成「机身边盖」 */
-  .app-head { border-radius: 30px 30px 0 0; }
+  /* 桌面外壳 26px 圆角：头部作为最顶元素贴合成「机身边盖」 */
+  .app-head { border-radius: 26px 26px 0 0; }
 }
 
 .page { padding-top: 12px; }
@@ -103,7 +90,7 @@ body::before {
 .card {
   background: var(--card); border-radius: var(--r-lg);
   box-shadow: var(--shadow); padding: 18px; margin-bottom: 12px;
-  border: 2px solid #fff;
+  border: 1px solid #f2ecdf; /* v4：发丝描边代替隐形白边，浅底上轮廓更干净 */
 }
 .section-title { font-size: 17px; font-weight: 800; margin: 18px 4px 10px; display: flex; align-items: center; gap: 6px; }
 
@@ -117,15 +104,15 @@ body::before {
 }
 .btn:active { transform: translateY(2px); border-bottom-width: 2px; }
 .btn-primary {
-  background: linear-gradient(180deg, #ffa25e, var(--fox) 62%, #fb7c33);
+  background: linear-gradient(180deg, #ff9d57, var(--fox) 62%, #fb7c33);
   color: #fff; border-bottom-color: var(--fox-deep);
-  box-shadow: 0 6px 16px rgba(255, 138, 61, 0.38);
+  box-shadow: 0 5px 14px rgba(255, 138, 61, 0.3);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
 }
 .btn-teal {
   background: linear-gradient(180deg, #45d6c8, var(--teal) 62%, #27b3a6);
   color: #fff; border-bottom-color: var(--teal-deep);
-  box-shadow: 0 6px 16px rgba(46, 196, 182, 0.35);
+  box-shadow: 0 5px 14px rgba(46, 196, 182, 0.28);
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
 }
 .btn-ghost { background: #fff; border: 2px solid var(--line); border-bottom: 4px solid var(--line); }
@@ -163,8 +150,10 @@ body::before {
   position: sticky; top: 0; z-index: 60;
   display: flex; align-items: center; gap: 10px;
   min-height: 62px; padding: 8px 4px;
-  background: #fff6e6; /* 与 app-root 渐变起始色完全一致 → 无缝 */
-  box-shadow: 0 2px 10px rgba(63, 47, 40, 0.05);
+  /* v4：白底 + 毛玻璃 + 发丝线（同类 App 通用顶栏形态），不再依赖与画布底色对齐 */
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border-bottom: 1px solid #f1eadf;
 }
 .ah-back {
   width: 38px; height: 38px; border-radius: 50%; flex: none;
@@ -199,24 +188,26 @@ body::before {
   position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
   width: calc(100% - 20px); max-width: calc(var(--shell) - 20px); z-index: 50;
   display: flex; background: rgba(255, 255, 255, 0.97);
-  border: 2px solid var(--line); border-radius: 24px;
+  border: 1px solid #efe8da; border-radius: 22px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-  box-shadow: 0 10px 30px rgba(63, 47, 40, 0.16);
-  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(63, 47, 40, 0.12);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
 .kn-item {
   flex: 1; border: none; background: transparent; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   font-size: 12px; color: var(--sub); font-weight: 700; font-family: inherit;
   border-radius: 16px; padding: 6px 0; min-height: 56px; position: relative;
-  transition: transform 0.12s var(--ease-spring), background 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s;
 }
-.kn-item.on { color: var(--primary-deep); background: #fff1e8; transform: translateY(-2px); }
-.kn-item.on::after {
-  content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%);
-  width: 16px; height: 4px; border-radius: 999px; background: var(--fox);
+/* v4：选中态=粉彩圆底图标 + 暖底药丸（对标同类 App 底导航的克制高亮） */
+.kn-item.on { color: var(--primary-deep); background: #fff3e9; }
+.kn-emoji {
+  font-size: 21px; width: 34px; height: 34px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background 0.15s;
 }
-.kn-emoji { font-size: 22px; }
+.kn-item.on .kn-emoji { background: #ffe7d1; }
 
 /* ---- 启动页 C01 ---- */
 .launch { min-height: 82vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
@@ -240,7 +231,7 @@ body::before {
 .age-tip { font-weight: 700; color: #9a8a7e; }
 
 /* ---- 地图 C02 ---- */
-.plan-card { background: linear-gradient(135deg, #fff, #fff6e8); border: 3px solid var(--star); box-shadow: 0 8px 24px rgba(255, 209, 102, 0.25); }
+.plan-card { background: linear-gradient(135deg, #fffdf6, #fff7e4); border: 2px solid #ffe2ac; box-shadow: 0 6px 18px rgba(255, 209, 102, 0.18); }
 .plan-title { font-weight: 900; font-size: 17px; margin-bottom: 10px; }
 .plan-rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .plan-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
@@ -272,7 +263,7 @@ body::before {
 .ln-stars { color: #f5a623; font-size: 14px; letter-spacing: 1px; flex: none; }
 
 /* ---- 训练馆 C03 ---- */
-.warmup-card { border: 3px solid var(--teal); background: linear-gradient(135deg, #f2fffd, #fff); box-shadow: 0 8px 24px rgba(46, 196, 182, 0.18); }
+.warmup-card { border: 2px solid #c9ebe6; background: linear-gradient(135deg, #f4fffd, #fff); box-shadow: 0 6px 18px rgba(46, 196, 182, 0.12); }
 .done-tag { font-size: 12px; color: #2a9d8f; font-weight: 800; }
 .game-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .game-card {
@@ -283,7 +274,14 @@ body::before {
 }
 .game-card:not(:disabled):hover { transform: translateY(-3px); border-color: #ffd9b8; box-shadow: var(--shadow-lg); }
 .game-card:disabled { opacity: 0.6; }
-.gc-emoji { font-size: 40px; }
+/* v4：粉彩圆形图标座（对标 Khan Kids 分类图标），三张卡各一色 */
+.gc-emoji {
+  width: 64px; height: 64px; border-radius: 50%; font-size: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #eaf6f3; margin-bottom: 2px;
+}
+.game-card:nth-child(2) .gc-emoji { background: #e9f2fc; }
+.game-card:nth-child(3) .gc-emoji { background: #fdf1e0; }
 .gc-name { font-weight: 900; font-size: 15px; }
 .gc-meta { font-size: 12px; color: var(--sub); }
 .cap-note { font-size: 11px; color: #e07b39; font-weight: 700; }
@@ -295,7 +293,7 @@ body::before {
 .tb-bar { width: 70%; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--teal), #7fd8cf); min-height: 4px; }
 .tb-bar.none { background: #eee3d5; }
 .tb-label { font-size: 9px; color: var(--sub); }
-.assess-card { border: 3px solid var(--purple); background: linear-gradient(135deg, #faf5ff, #fff); }
+.assess-card { border: 2px solid #e6d8f6; background: linear-gradient(135deg, #fbf8ff, #fff); }
 
 /* ---- 舒尔特 C04 ---- */
 .game-head { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 6px 0 12px; flex-wrap: wrap; }
@@ -306,12 +304,12 @@ body::before {
 .schulte-wrap { position: relative; }
 .schulte-grid { display: grid; gap: 8px; width: 100%; }
 .cell {
-  aspect-ratio: 1; border-radius: 16px; border: 3px solid #ffe1c4;
+  aspect-ratio: 1; border-radius: 18px; border: 2px solid #f1e6d3;
   background: #fff; cursor: pointer; font-family: inherit;
   display: flex; align-items: center; justify-content: center;
   font-weight: 900; color: var(--ink); position: relative;
   transition: transform 0.09s var(--ease-spring); font-size: 1.6rem;
-  box-shadow: 0 3px 0 #f7e3cd;
+  box-shadow: 0 2px 0 #efe4d0;
 }
 .cell:hover { transform: translateY(-2px); }
 .cell:active { transform: scale(0.94); box-shadow: none; }
@@ -362,8 +360,8 @@ body::before {
   background:
     radial-gradient(60px 22px at 20% 18%, rgba(255,255,255,0.8), transparent 70%),
     radial-gradient(80px 26px at 72% 30%, rgba(255,255,255,0.65), transparent 70%),
-    linear-gradient(180deg, #d9f0fd, #e8fbf6 55%, #fdf6e8);
-  border: 3px solid var(--sky);
+    linear-gradient(180deg, #e3f3fd, #edfbf7 55%, #fdf8ee);
+  border: 2px solid #bfe0f5;
   touch-action: none; user-select: none;
 }
 .tr-pet { position: absolute; font-size: 40px; transform: translate(-50%, -50%); transition: none; pointer-events: none; filter: drop-shadow(0 4px 6px rgba(63,47,40,0.2)); }
@@ -378,17 +376,17 @@ body::before {
 .stage-dots { display: flex; gap: 8px; justify-content: center; margin: 4px 0 14px; }
 .dot { width: 40px; height: 8px; border-radius: 999px; background: #eadfd0; transition: background 0.2s; }
 .dot.on { background: linear-gradient(90deg, var(--fox), #ffa25e); }
-.qcard { background: #fff; border-radius: var(--r-lg); border: 3px solid var(--line); padding: 20px 16px; box-shadow: var(--shadow); }
+.qcard { background: #fff; border-radius: var(--r-lg); border: 2px solid #efe7d8; padding: 20px 16px; box-shadow: var(--shadow); }
 .qcard.shake { animation: shake 0.45s; }
 .qcard.solved { border-color: var(--green); }
 .q-prompt { font-size: 19px; font-weight: 900; text-align: center; margin-bottom: 16px; line-height: 1.5; }
 .q-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
 .q-opt {
-  min-height: 76px; border-radius: 18px; border: 3px solid var(--line); background: #fffdf8;
+  min-height: 76px; border-radius: 18px; border: 2px solid #eee3d0; background: #fffdf8;
   font-size: 24px; font-weight: 900; cursor: pointer; font-family: inherit; color: var(--ink);
   display: flex; align-items: center; justify-content: center; padding: 10px;
   transition: transform 0.09s var(--ease-spring), border-color 0.15s;
-  box-shadow: 0 3px 0 #f2e6d3;
+  box-shadow: 0 2px 0 #f0e5d1;
 }
 .q-opt:hover { transform: translateY(-2px); }
 .q-opt:active { transform: scale(0.95); box-shadow: none; }
@@ -461,7 +459,10 @@ body::before {
 .badge-date { font-size: 10px; color: #2a9d8f; font-weight: 700; margin-top: 4px; }
 .shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .sku-card { background: #fff; border: 2px solid var(--line); border-radius: 20px; padding: 14px; text-align: center; box-shadow: var(--shadow); }
-.sku-emoji { font-size: 42px; }
+.sku-emoji {
+  width: 72px; height: 72px; margin: 0 auto; border-radius: 50%; font-size: 38px;
+  background: #fbf3e2; display: flex; align-items: center; justify-content: center;
+}
 .sku-name { font-weight: 900; margin: 6px 0 2px; }
 .sku-slot { font-size: 11px; color: var(--sub); margin-bottom: 6px; }
 .sku-price { font-weight: 900; color: #b07d1a; margin-bottom: 8px; }
@@ -487,7 +488,7 @@ body::before {
 }
 .overlay.soft { background: rgba(63, 47, 40, 0.35); }
 .overlay-card {
-  background: #fffdf7; border-radius: var(--r-xl); padding: 30px 24px; text-align: center;
+  background: #fff; border-radius: var(--r-xl); padding: 30px 24px; text-align: center;
   max-width: 420px; width: 100%; box-shadow: 0 20px 60px rgba(63, 47, 40, 0.3); animation: pop 0.35s var(--ease-spring);
 }
 .overlay-card h2 { margin: 8px 0; font-size: 22px; }
@@ -514,7 +515,7 @@ body::before {
 /* v3：家长卡与儿童卡材质完全同构（2px 白边 + 暖影 + 同档圆角），
    角色区分只保留在文字冷色与主操作蓝色上，不再使用第二套表面材料 */
 .p-card {
-  background: #fff; border-radius: var(--r-lg); border: 2px solid #fff;
+  background: #fff; border-radius: var(--r-lg); border: 1px solid var(--p-line);
   box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px;
 }
 .p-card h3 { margin: 0 0 12px; font-size: 16px; color: var(--p-ink); padding-left: 10px; border-left: 4px solid var(--p-blue); line-height: 1.2; }
@@ -558,7 +559,10 @@ body::before {
   transition: transform 0.12s var(--ease-spring), box-shadow 0.15s;
 }
 .entry:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(63, 47, 40, 0.1); }
-.entry .e-emoji { font-size: 24px; }
+.entry .e-emoji {
+  font-size: 20px; width: 40px; height: 40px; border-radius: 50%; flex: none;
+  background: #eef3fc; display: inline-flex; align-items: center; justify-content: center;
+}
 .entry .red-dot { position: absolute; top: 10px; right: 12px; width: 10px; height: 10px; border-radius: 50%; background: #ff4d4f; }
 
 .bars { display: flex; flex-direction: column; gap: 10px; }
@@ -637,7 +641,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .gt-grid { display: grid; gap: 10px; max-width: 440px; margin: 0 auto; }
 .gt-cell {
   min-height: 68px; font-size: 30px; display: flex; align-items: center; justify-content: center;
-  background: #fff; border: 3px solid var(--line); border-radius: 16px; cursor: pointer;
+  background: #fff; border: 2px solid var(--line); border-radius: 16px; cursor: pointer;
   transition: transform 0.15s var(--ease-spring);
 }
 .gt-cell:active { transform: scale(0.94); }
@@ -653,7 +657,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
 .pt-token {
   min-width: 48px; height: 48px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
-  font-size: 26px; font-weight: 800; background: #fff; border: 3px solid var(--line); border-radius: 14px;
+  font-size: 26px; font-weight: 800; background: #fff; border: 2px solid var(--line); border-radius: 14px;
 }
 .pt-blank {
   min-width: 48px; height: 48px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
@@ -680,7 +684,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .snap-tray { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 16px; min-height: 90px; }
 .drag-piece {
   width: 88px; height: 88px; display: flex; align-items: center; justify-content: center;
-  background: #fff; border: 3px solid var(--line); border-radius: 18px;
+  background: #fff; border: 2px solid var(--line); border-radius: 18px;
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
   transition: box-shadow 0.15s;
 }
@@ -723,7 +727,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .od-bar { display: block; height: 12px; border-radius: 6px; background: var(--fox); max-width: 100%; }
 .od-card {
   width: 112px; min-height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  background: #fff; border: 3px solid var(--line); border-radius: 16px; padding: 8px; cursor: pointer;
+  background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 8px; cursor: pointer;
   transition: transform 0.15s var(--ease-spring);
 }
 .od-card:active { transform: scale(0.94); }
@@ -740,7 +744,7 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 }
 .gate-pin-input {
   width: 170px; height: 56px; text-align: center; font-size: 28px; letter-spacing: 14px;
-  border: 3px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink);
+  border: 2px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink);
 }
 .gate-pin-input:focus { outline: none; border-color: var(--fox); }
 .gate-pin-input.shake { animation: shake 0.45s; border-color: #ffb4b4; }

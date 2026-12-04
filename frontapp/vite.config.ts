@@ -35,8 +35,9 @@ export default defineConfig({
         navigateFallback: 'index.html',
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024
       },
-      // 开发服务器也启用 SW，便于直接在实时预览里「安装到主屏」体验 PWA
-      devOptions: { enabled: true }
+      // 开发环境不启用 SW：dev 下模块 URL 随重启/依赖重优化变化，SW 缓存旧模块
+      // 会与新 CSS 混合 → 页面「变形」。PWA 安装体验由 npm run build 产物提供。
+      devOptions: { enabled: false }
     })
   ],
   // e2b 预览域名等非 localhost Host 需要放行（原型环境）
