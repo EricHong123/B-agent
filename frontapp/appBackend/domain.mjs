@@ -1,0 +1,555 @@
+// domain.mjs — 业务域：服务端权威裁决（镜像前端 logic.ts / api.ts / config.ts 规则，前端仅为展示层）
+// 原则：星级/乐智币/徽章/配额/门禁/会员/解锁码全部由服务端计算与发放；客户端离线时本地模拟兜底（PRD §6.6）。
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { uid, nowIso, todayStr, defaultDaily, saveDb } from './db.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+/* ---- 内容源（export-content.mjs 导出） ---- */
+const content = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'content.json'), 'utf8'))
+export const UNITS = content.units
+export const LESSONS = content.lessons
+export const SKUS = content.skus
+export const lessonById = (id) => LESSONS.find((l) => l.id === id) || null
+
+/* ---- 运营配置镜像（前端 data/config.ts；生产由运营后台下发并版本化） ---- */
+export const CONFIG = {
+  configVersion: 1,
+  starThresholds: { twoStar: 0.8, threeStarAcc: 1.0 },
+  minLessonSec: 30,
+  coins: { lessonByStars: [0, 5, 8, 12], trainFirstOfDay: 3, badge: 10, warmupBonus: 1.2 },
+  caps: { schulte: 6, spotdiff: 3, tracking: 3 },
+  freeTier: { lessonsPerDay: 1, trainsPerDay: 1 },
+  prices: { monthly: 45, quarterly: 128, yearly: 398 },
+  planNames: { monthly: '月卡', quarterly: '季卡', yearly: '年卡' },
+  planDays: { monthly: 30, quarterly: 90, yearly: 365 },
+  demoSmsCode: '123456',
+  // 解锁码（镜像前端 data/codes.ts；服务端为唯一权威，每码每档案限用一次）
+  redeemCodes: [
+    { code: 'LEZHI-VIP-7D', days: 7 },
+    { code: 'LEZHI-VIP-30D', days: 30 },
+    { code: 'LEZHI-VIP-365D', days: 365 }
+  ],
+  // 管控安全默认值与上限（PRD：单次/日累计不可调高于安全默认值的 125%）
+  safety: { sessionDefaultMin: 20, dailyDefaultMin: 40, ceilingFactor: 1.25 }
+}
+
+/* ---- 徽章定义（镜像 data/badges.ts，PRD §6.4 首批 12 枚） ---- */
+const BADGES = [
+  { id: 'kb_first_lesson', name: '首课完成', series: 'knowledge', emoji: '🎓' },
+  { id: 'kb_u1_clear', name: '数感通关', series: 'knowledge', emoji: '🔢' },
+  { id: 'kb_u1_3star', name: '三星小学者', series: 'knowledge', emoji: '👑' },
+  { id: 'kb_unit_challenge', name: '挑战小勇士', series: 'knowledge', emoji: '🏅' },
+  { id: 'kb_no_hint', name: '独立思考星', series: 'knowledge', emoji: '🦉' },
+  { id: 'kb_streak5', name: '坚持五天', series: 'knowledge', emoji: '🔥' },
+  { id: 'fb_assessment', name: '专注小探险家', series: 'focus', emoji: '🧭' },
+  { id: 'fb_first_55', name: '首次 5×5 挑战', series: 'focus', emoji: '🎯' },
+  { id: 'fb_train10', name: '专注小学徒', series: 'focus', emoji: '🌱' },
+  { id: 'fb_train30', name: '专注小达人', series: 'focus', emoji: '🧠' },
+  { id: 'fb_dual_game', name: '双项训练', series: 'focus', emoji: '🤹' },
+  { id: 'fb_zero_hint_spot', name: '火眼金睛', series: 'focus', emoji: '🦅' }
+]
+
+/* ---- 基础镜像 ---- */
+export function ensureDailyRoll(doc) {
+  const t = todayStr()
+  if (doc.daily.date !== t) {
+    doc.history.push({ date: doc.daily.date, usedSec: doc.daily.usedSec, lessons: doc.daily.lessonsDone, trains: doc.daily.trainsDone })
+    if (doc.history.length > 90) doc.history.shift()
+    doc.daily = defaultDaily(t)
+  }
+}
+
+export function isMemberDoc(doc, now = new Date()) {
+  const m = doc.membership
+  return !!m && new Date(m.expiresAt).getTime() > now.getTime()
+}
+
+export function addLedger(doc, delta, reason) {
+  const id = uid()
+  doc.ledger.push({ id, ts: nowIso(), delta, reason })
+  if (doc.ledger.length > 200) doc.ledger.shift()
+  doc.coins = Math.max(0, doc.coins + delta)
+  doc.version += 1
+  return id
+}
+
+export function streakDaysServer(doc) {
+  const active = new Set()
+  for (const t of doc.training) active.add(t.ts.slice(0, 10))
+  for (const id of Object.keys(doc.lessonRecords)) active.add(doc.lessonRecords[id].completedAt.slice(0, 10))
+  for (const h of doc.history) if (h.lessons + h.trains > 0) active.add(h.date)
+  if (doc.daily.lessonsDone + doc.daily.trainsDone > 0) active.add(doc.daily.date)
+  let streak = 0
+  const d = new Date()
+  for (;;) {
+    const ds = todayStr(d)
+    if (active.has(ds)) { streak += 1; d.setDate(d.getDate() - 1) } else break
+  }
+  return streak
+}
+
+/* ---- 徽章裁决（镜像 logic.ts evaluateBadges；服务端权威发放） ---- */
+export function evaluateBadgesServer(doc) {
+  const got = []
+  const recs = doc.lessonRecords
+  const u1 = LESSONS.filter((l) => l.unit === 1)
+  const nonAssess = doc.training.filter((t) => !t.assessment && t.done)
+  for (const b of BADGES) {
+    if (doc.badges[b.id]) continue
+    let ok = false
+    switch (b.id) {
+      case 'kb_first_lesson': ok = Object.keys(recs).length >= 1; break
+      case 'kb_u1_clear': ok = u1.every((l) => (recs[l.id]?.stars ?? 0) >= 1); break
+      case 'kb_u1_3star': ok = u1.every((l) => (recs[l.id]?.stars ?? 0) >= 3); break
+      case 'kb_unit_challenge': ok = (recs['u1l6']?.stars ?? 0) >= 1; break
+      case 'kb_no_hint': ok = Object.values(recs).some((r) => r.hints === 0 && r.stars === 3); break
+      case 'kb_streak5': ok = streakDaysServer(doc) >= 5; break
+      case 'fb_assessment': ok = !!doc.assessment && doc.assessment.done; break
+      case 'fb_first_55': ok = doc.training.some((t) => t.game === 'schulte' && t.done && t.size >= 5); break
+      case 'fb_train10': ok = nonAssess.length >= 10; break
+      case 'fb_train30': ok = nonAssess.length >= 30; break
+      case 'fb_dual_game': ok = doc.daily.gamesPlayedToday.length >= 2; break
+      case 'fb_zero_hint_spot': ok = doc.training.some((t) => t.game === 'spotdiff' && t.done && (t.metrics.hints ?? 9) === 0 && (t.metrics.found ?? 0) >= 3); break
+    }
+    if (ok) got.push(b.id)
+  }
+  return got
+}
+
+export function grantBadges(doc) {
+  const newly = evaluateBadgesServer(doc)
+  const out = []
+  for (const id of newly) {
+    doc.badges[id] = nowIso()
+    const def = BADGES.find((b) => b.id === id)
+    addLedger(doc, CONFIG.coins.badge, `徽章解锁：${def ? def.name : id}`)
+    if (def) out.push({ id: def.id, name: def.name, series: def.series, emoji: def.emoji })
+  }
+  return out
+}
+
+/* ---- 幂等（镜像前端 dupCheck/dupMark，服务端权威版） ---- */
+function dupCheck(doc, runId) {
+  return doc.processedRunIds.includes(runId) ? doc.runResults[runId] : null
+}
+function dupMark(doc, runId, res) {
+  doc.processedRunIds.push(runId)
+  doc.runResults[runId] = res
+  while (doc.processedRunIds.length > 200) {
+    const old = doc.processedRunIds.shift()
+    delete doc.runResults[old]
+  }
+}
+
+/* ---- 时段/宵禁/学习日策略（PRD 管控；demoMode 关闭宵禁、时长 ×0.1 与前端一致） ---- */
+export function checkTimePolicy(doc, now = new Date()) {
+  const c = doc.controls
+  const demo = !!c.demoMode
+  if (c.curfewEnabled && !demo) {
+    const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const inside = c.curfewStart <= c.curfewEnd
+      ? hm >= c.curfewStart && hm <= c.curfewEnd
+      : hm >= c.curfewStart || hm <= c.curfewEnd
+    if (!inside) return { code: 'curfew', reason: 'outside_curfew_window' }
+  }
+  if (Array.isArray(c.weeklyDays) && c.weeklyDays.length && !c.weeklyDays.includes(now.getDay())) {
+    return { code: 'outside_week', reason: 'not_a_study_day' }
+  }
+  // 日累计分钟：服务端可观测部分（课程 durationSec 累加）；会话级限制由前端 guard 执行
+  const effDaily = demo ? c.dailyLimitMin * 0.1 : c.dailyLimitMin
+  if (doc.daily.usedSec / 60 >= effDaily) return { code: 'daily_limit', reason: 'daily_minutes_exceeded' }
+  return null
+}
+
+/* ---- 课程门禁（U2/U3 会员 + 免费额度 + 单元内顺序解锁） ---- */
+export function checkLessonGate(doc, lesson, now = new Date()) {
+  if (!lesson) return { code: 'not_found', reason: 'lesson_not_found' }
+  const member = isMemberDoc(doc, now)
+  if (lesson.unit > 1 && !member) return { code: 'member_required', reason: 'unit_is_member_only' }
+  if (!member && doc.daily.lessonsDone >= CONFIG.freeTier.lessonsPerDay) {
+    return { code: 'free_quota', reason: 'daily_free_lesson_used' }
+  }
+  if (lesson.idx > 1) {
+    const prev = LESSONS.find((x) => x.unit === lesson.unit && x.idx === lesson.idx - 1)
+    if (prev && (doc.lessonRecords[prev.id]?.stars ?? 0) < 1) return { code: 'lesson_locked', reason: 'previous_lesson_incomplete' }
+  }
+  return null
+}
+
+/* ---- 课程结算（镜像 api.ts submitLessonInternal：星级服务端重算，不信任客户端申报） ---- */
+export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
+  ensureDailyRoll(doc)
+  const dup = dupCheck(doc, p.clientRunId)
+  if (dup) return { ...dup, duplicated: true }
+
+  if (typeof p.durationSec !== 'number' || p.durationSec < CONFIG.minLessonSec) {
+    return { accepted: false, code: 'result_rejected', reason: 'duration_too_short' }
+  }
+  const lesson = lessonById(p.lessonId)
+  if (!lesson) return { accepted: false, code: 'not_found', reason: 'lesson_not_found' }
+
+  if (!replay) {
+    const policy = checkTimePolicy(doc, now)
+    if (policy) return { accepted: false, ...policy }
+    const gate = checkLessonGate(doc, lesson, now)
+    if (gate) return { accepted: false, ...gate }
+  }
+
+  // 合理性校验：申报正确数必须在 [0, total] 且 total 与题库一致（防脚本伪造）
+  const testTotal = lesson.test.length
+  const practiceTotal = lesson.practice.length
+  if (p.testTotal !== testTotal || p.practiceTotal !== practiceTotal) {
+    return { accepted: false, code: 'result_rejected', reason: 'payload_shape_mismatch' }
+  }
+  const testCorrect = Math.max(0, Math.min(p.testCorrect, testTotal))
+  const testAcc = testTotal > 0 ? testCorrect / testTotal : 0
+
+  let stars = 1
+  if (testAcc >= CONFIG.starThresholds.twoStar) stars = 2
+  if (testAcc >= CONFIG.starThresholds.threeStarAcc && p.hints === 0) stars = 3
+
+  const warmupDone = replay ? !!(p.warmupDoneAtSubmit) : !!doc.daily.warmupDone
+  const warmupBonus = warmupDone ? CONFIG.coins.warmupBonus : 1
+  const coins = Math.round(CONFIG.coins.lessonByStars[stars] * warmupBonus)
+
+  const old = doc.lessonRecords[p.lessonId]
+  doc.lessonRecords[p.lessonId] = {
+    stars: Math.max(old?.stars ?? 0, stars),
+    accuracy: Math.max(old?.accuracy ?? 0, testAcc),
+    hints: p.hints ?? 0,
+    attempts: (old?.attempts ?? 0) + 1,
+    completedAt: p.finishedAt || nowIso(now)
+  }
+  if (!replay) {
+    doc.daily.lessonsDone += 1
+    doc.daily.usedSec += Math.round(p.durationSec)
+  }
+  const ledgerId = addLedger(doc, coins, `课程结算 ${p.lessonId} ${stars}星${warmupBonus > 1 ? '（专注加成）' : ''}`)
+  const newBadges = grantBadges(doc)
+  doc.version += 1
+  saveDb()
+
+  const res = {
+    accepted: true, stars, coins,
+    warmupBonus: warmupBonus > 1,
+    rewards: [{ rewardId: `coin_${stars}star`, amount: coins, ledgerId }],
+    newBadges,
+    // 服务端合并后的记录（客户端直接采信，避免双端合并规则漂移）
+    record: doc.lessonRecords[p.lessonId],
+    profileVersion: doc.version,
+    serverTime: nowIso(now),
+    queued: false
+  }
+  dupMark(doc, p.clientRunId, res)
+  return res
+}
+
+/* ---- 训练门禁（免费额度 + 每日上限 + 高级变体会员专属） ---- */
+export function checkTrainGate(doc, p, now = new Date()) {
+  const member = isMemberDoc(doc, now)
+  const hardVariant = (p.game === 'schulte' && Number(p.size) >= 6) || p.mode === 'lissajous-hard'
+  if (hardVariant && !member) return { code: 'member_required', reason: 'advanced_variant_member_only' }
+  if (!member && doc.daily.trainsDone >= CONFIG.freeTier.trainsPerDay) {
+    return { code: 'free_quota', reason: 'daily_free_train_used' }
+  }
+  const cap = CONFIG.caps[p.game]
+  if (cap != null && (doc.daily.trainCount[p.game] || 0) >= cap) {
+    return { code: 'daily_cap', reason: `game_cap_reached_${p.game}` }
+  }
+  return null
+}
+
+/* ---- 训练结算（镜像 api.ts submitTrainInternal） ---- */
+export function gradeTraining(doc, p, { replay = false, now = new Date() } = {}) {
+  const dup = dupCheck(doc, p.clientRunId)
+  if (dup) return { ...dup, duplicated: true }
+  ensureDailyRoll(doc)
+
+  if (!replay) {
+    const policy = checkTimePolicy(doc, now)
+    if (policy) return { accepted: false, ...policy }
+    const gate = checkTrainGate(doc, p, now)
+    if (gate) return { accepted: false, ...gate }
+  }
+
+  doc.training.push({
+    id: uid(), game: p.game, ts: p.ts || nowIso(now), size: p.size, mode: p.mode || '',
+    warmup: !!p.warmup, assessment: !!p.assessment, done: !!p.done, metrics: p.metrics || {}
+  })
+  if (doc.training.length > 500) doc.training.splice(0, doc.training.length - 500)
+
+  const res = { accepted: !!p.done, coins: 0, newBadges: [], profileVersion: doc.version, serverTime: nowIso(now), queued: false }
+  if (p.done) {
+    if (!replay) {
+      doc.daily.trainsDone += 1
+      doc.daily.trainCount[p.game] = (doc.daily.trainCount[p.game] || 0) + 1
+      if (!doc.daily.gamesPlayedToday.includes(p.game)) doc.daily.gamesPlayedToday.push(p.game)
+      if (p.warmup) doc.daily.warmupDone = true
+      if (!p.assessment && !doc.daily.firstTrainGranted[p.game]) {
+        doc.daily.firstTrainGranted[p.game] = true
+        res.coins = CONFIG.coins.trainFirstOfDay
+        addLedger(doc, res.coins, `专注训练当日首局（${p.game}）`)
+      }
+    }
+    // 镜像客户端语义：补交（replay）不触碰当日计数，但仍做徽章裁决（累积状态可能新达标）
+    res.newBadges = grantBadges(doc)
+    res.record = doc.training[doc.training.length - 1]
+  }
+  doc.version += 1
+  saveDb()
+  dupMark(doc, p.clientRunId, res)
+  return res
+}
+
+/* ---- 基线测评登记（fb_assessment 徽章依赖） ---- */
+export function enrollAssessment(doc, assessment) {
+  doc.assessment = { done: true, startSize: assessment?.startSize ?? 5, startMode: assessment?.startMode ?? '', metrics: assessment?.metrics || {}, doneAt: nowIso() }
+  doc.version += 1
+  saveDb()
+  return { ok: true, newBadges: grantBadges(doc) }
+}
+
+/* ---- 会员购买（模拟支付；生产由服务端验证渠道回执后发放，见 README 加固清单） ---- */
+export function purchase(doc, planId) {
+  const days = CONFIG.planDays[planId]
+  if (!days) return { ok: false, reason: 'unknown_plan' }
+  const base = isMemberDoc(doc) ? new Date(doc.membership.expiresAt) : new Date()
+  base.setDate(base.getDate() + days)
+  doc.membership = { plan: planId, expiresAt: base.toISOString(), autoRenew: true }
+  const order = { id: uid(), plan: CONFIG.planNames[planId], amount: CONFIG.prices[planId], ts: nowIso(), status: '支付成功（服务端模拟）' }
+  doc.orders.unshift(order)
+  if (doc.orders.length > 50) doc.orders.pop()
+  doc.version += 1
+  saveDb()
+  return { ok: true, membership: doc.membership, order }
+}
+
+/* ---- 解锁码兑换（服务端唯一权威：每码每档案限用一次，时长叠加） ---- */
+export function normalizeCode(raw) {
+  return String(raw || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+}
+export function redeemCode(doc, codeRaw) {
+  const code = normalizeCode(codeRaw)
+  if (!code) return { ok: false, reason: 'empty' }
+  // 码面与输入必须经同一归一化函数比较（镜像前端 data/codes.ts 的宽容匹配）
+  const def = CONFIG.redeemCodes.find((c) => normalizeCode(c.code) === code)
+  if (!def) return { ok: false, reason: 'invalid' }
+  if (doc.redeemedCodes.includes(code)) return { ok: false, reason: 'used' }
+  const wasMember = isMemberDoc(doc)
+  const base = wasMember ? new Date(doc.membership.expiresAt) : new Date()
+  base.setDate(base.getDate() + def.days)
+  doc.redeemedCodes.push(code)
+  doc.membership = {
+    plan: wasMember ? doc.membership.plan : `redeem-${def.days}d`,
+    expiresAt: base.toISOString(),
+    autoRenew: wasMember ? doc.membership.autoRenew : false
+  }
+  const order = { id: uid(), plan: `解锁码兑换 +${def.days} 天`, amount: 0, ts: nowIso(), status: '兑换成功' }
+  doc.orders.unshift(order)
+  if (doc.orders.length > 50) doc.orders.pop()
+  doc.version += 1
+  saveDb()
+  return { ok: true, days: def.days, membership: doc.membership, order }
+}
+
+export function cancelRenew(doc) {
+  if (doc.membership) doc.membership.autoRenew = false
+  doc.version += 1
+  saveDb()
+  return { ok: true, membership: doc.membership }
+}
+
+/* ---- 商店兑换（乐智币，服务端余额权威） ---- */
+export function shopRedeem(doc, { skuId, claimKey }) {
+  const dup = dupCheck(doc, claimKey)
+  if (dup) return { ...dup, duplicated: true }
+  const sku = SKUS.find((s) => s.id === skuId)
+  if (!sku) return { accepted: false, code: 'not_found' }
+  if (doc.coins < sku.price) return { accepted: false, code: 'insufficient_coins' }
+  if (skuId !== 'sk_orchard' && doc.owned.includes(skuId)) return { accepted: false, code: 'already_owned' }
+  const ledgerId = addLedger(doc, -sku.price, `商店兑换：${sku.name}`)
+  if (skuId !== 'sk_orchard') doc.owned.push(skuId)
+  doc.version += 1
+  saveDb()
+  const res = { accepted: true, ledgerId, profileVersion: doc.version }
+  dupMark(doc, claimKey, res)
+  return res
+}
+
+/* ---- 管控设置（PRD P05：变更留痕 + 125% 上限保护 + 参数校验） ---- */
+const TIME_RE = /^\d{2}:\d{2}$/
+export function putControls(doc, raw) {
+  if (!raw || typeof raw !== 'object') return { ok: false, reason: 'invalid_body' }
+  const c = doc.controls
+  const next = { ...c }
+  const ceil = { session: Math.round(CONFIG.safety.sessionDefaultMin * CONFIG.safety.ceilingFactor), daily: Math.round(CONFIG.safety.dailyDefaultMin * CONFIG.safety.ceilingFactor) }
+  const num = (v, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : null)
+  const changes = []
+  const set = (key, val) => {
+    if (val !== null && next[key] !== val) { changes.push({ ts: nowIso(), key, from: next[key], to: val }); next[key] = val }
+  }
+  set('sessionLimitMin', num(raw.sessionLimitMin, 5, ceil.session))
+  set('dailyLimitMin', num(raw.dailyLimitMin, 5, ceil.daily))
+  set('eyeCareMin', num(raw.eyeCareMin, 5, 120))
+  set('curfewEnabled', typeof raw.curfewEnabled === 'boolean' ? raw.curfewEnabled : null)
+  if (typeof raw.curfewStart === 'string' && TIME_RE.test(raw.curfewStart)) set('curfewStart', raw.curfewStart)
+  if (typeof raw.curfewEnd === 'string' && TIME_RE.test(raw.curfewEnd)) set('curfewEnd', raw.curfewEnd)
+  set('autoUpgrade', typeof raw.autoUpgrade === 'boolean' ? raw.autoUpgrade : null)
+  if (Array.isArray(raw.weeklyDays)) {
+    const wd = [...new Set(raw.weeklyDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+    if (wd.length) set('weeklyDays', wd)
+  }
+  set('demoMode', typeof raw.demoMode === 'boolean' ? raw.demoMode : null)
+  doc.controls = next
+  doc.controlLog = doc.controlLog || []
+  doc.controlLog.push(...changes)
+  if (doc.controlLog.length > 50) doc.controlLog.splice(0, doc.controlLog.length - 50)
+  doc.version += 1
+  saveDb()
+  return { ok: true, controls: doc.controls, changes }
+}
+
+/* ---- 埋点接收（无 PII；每档案上限 1000 条环形） ---- */
+export function pushEvents(doc, events) {
+  if (!Array.isArray(events)) return { ok: false, reason: 'invalid_body' }
+  let n = 0
+  for (const e of events.slice(0, 200)) {
+    if (!e || typeof e.event !== 'string' || e.event.length > 64) continue
+    doc.events.push({ ts: typeof e.ts === 'string' ? e.ts : nowIso(), event: e.event, props: e.props && typeof e.props === 'object' ? e.props : {} })
+    n += 1
+  }
+  if (doc.events.length > 1000) doc.events.splice(0, doc.events.length - 1000)
+  saveDb()
+  return { ok: true, received: n }
+}
+
+/* ---- 家长周报（镜像 logic.ts buildReport；模板化文案，禁功效承诺） ---- */
+function rangeBestServer(doc, dates, shiftWeeks) {
+  const shifted = dates.map((d) => {
+    const dt = new Date(d + 'T00:00:00')
+    dt.setDate(dt.getDate() - shiftWeeks * 7)
+    return todayStr(dt)
+  })
+  const list = doc.training.filter((t) => t.game === 'schulte' && t.done && shifted.includes(t.ts.slice(0, 10)))
+  return list.length ? Math.min(...list.map((t) => t.metrics.timeSec ?? 9999)) : null
+}
+
+function schulteTrendServer(doc, days = 7) {
+  const out = []
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date()
+    d.setDate(d.getDate() - i)
+    const ds = todayStr(d)
+    const list = doc.training.filter((t) => t.game === 'schulte' && t.done && t.ts.slice(0, 10) === ds)
+    out.push({ date: ds, best: list.length ? Math.min(...list.map((t) => t.metrics.timeSec ?? 9999)) : null })
+  }
+  return out
+}
+
+export function buildReportServer(doc, weekOffset = 0, now = new Date()) {
+  ensureDailyRoll(doc)
+  const dow = (now.getDay() + 6) % 7
+  const monday = new Date(now)
+  monday.setDate(now.getDate() - dow - weekOffset * 7)
+  const dates = []
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday)
+    d.setDate(monday.getDate() + i)
+    dates.push(todayStr(d))
+  }
+  const inRange = (ts) => dates.includes(ts.slice(0, 10))
+
+  const dayAct = {}
+  for (const h of doc.history) dayAct[h.date] = { lessons: h.lessons, trains: h.trains, sec: h.usedSec }
+  dayAct[doc.daily.date] = { lessons: doc.daily.lessonsDone, trains: doc.daily.trainsDone, sec: doc.daily.usedSec }
+
+  let studyDays = 0, totalMin = 0, lessonsDone = 0, trainsDone = 0
+  for (const ds of dates) {
+    const a = dayAct[ds]
+    if (!a) continue
+    if (a.lessons + a.trains > 0) studyDays += 1
+    totalMin += Math.round(a.sec / 60)
+    lessonsDone += a.lessons
+    trainsDone += a.trains
+  }
+
+  let starsTotal = 0
+  for (const id of Object.keys(doc.lessonRecords)) {
+    if (inRange(doc.lessonRecords[id].completedAt)) starsTotal += doc.lessonRecords[id].stars
+  }
+
+  const member = isMemberDoc(doc, now)
+  const unitMastery = UNITS.map((u) => {
+    const open = u.unit === 1 || member
+    const ls = LESSONS.filter((l) => l.unit === u.unit)
+    const starSum = open ? ls.reduce((s, l) => s + (doc.lessonRecords[l.id]?.stars ?? 0), 0) : 0
+    return { unit: u.unit, title: u.title, pct: open ? Math.round((starSum / (ls.length * 3)) * 100) : 0, open }
+  })
+  const weakKps = LESSONS
+    .filter((l) => (l.unit === 1 || member) && (doc.lessonRecords[l.id]?.stars ?? 0) > 0 && (doc.lessonRecords[l.id]?.accuracy ?? 1) < 0.8)
+    .map((l) => l.kp)
+
+  const trains = doc.training.filter((t) => t.done && inRange(t.ts))
+  const schultes = trains.filter((t) => t.game === 'schulte')
+  const focusAvgSec = schultes.length ? Math.round(schultes.reduce((s, t) => s + (t.metrics.timeSec ?? 0), 0) / schultes.length) : null
+  const trackings = trains.filter((t) => t.game === 'tracking')
+  const lossAvg = trackings.length ? Math.round((trackings.reduce((s, t) => s + (t.metrics.losses ?? 0), 0) / trackings.length) * 10) / 10 : null
+
+  const bestThisWeek = rangeBestServer(doc, dates, 0)
+  const bestPrevWeek = rangeBestServer(doc, dates, 1)
+
+  const parts = [`本周学习 ${studyDays} 天，共 ${totalMin} 分钟`]
+  if (lessonsDone > 0) parts.push(`完成课程 ${lessonsDone} 节`)
+  if (trainsDone > 0) parts.push(`专注训练 ${trainsDone} 次`)
+  if (bestThisWeek != null && bestPrevWeek != null && bestThisWeek < bestPrevWeek) {
+    parts.push(`舒尔特最佳用时比上一周期快了 ${Math.round((bestPrevWeek - bestThisWeek) * 10) / 10} 秒`)
+  } else if (bestThisWeek != null) {
+    parts.push(`舒尔特最佳用时 ${Math.round(bestThisWeek)} 秒，坚持练习会看到更多进步`)
+  }
+  const message = parts.join('、') + '。（仅描述客观趋势，不构成任何能力评估结论）'
+
+  const suggestions = []
+  if (weakKps.length) suggestions.push(`「${weakKps[0]}」相关内容可再巩固，App 会自动安排降档练习`)
+  if (studyDays < (doc.controls.weeklyDays || []).length) suggestions.push('试着固定每天放学后学习 15–20 分钟，规律节奏更养专注')
+  if (focusAvgSec != null && focusAvgSec < 60) suggestions.push('状态不错，可以尝试更大的方格或限时挑战')
+  if (!suggestions.length) suggestions.push('保持当前节奏，下周试着完成单元挑战课')
+
+  return {
+    rangeLabel: `${dates[0].slice(5)} ~ ${dates[6].slice(5)}`,
+    studyDays, totalMin, lessonsDone, starsTotal, trainsDone,
+    unitMastery, weakKps,
+    trend: schulteTrendServer(doc, 7),
+    bestThisWeek, bestPrevWeek, focusAvgSec, lossAvg,
+    message, suggestions
+  }
+}
+
+/* ---- 状态装配（GET /api/state 响应；剔除内部字段） ---- */
+export function assembleState(doc) {
+  ensureDailyRoll(doc)
+  return {
+    phone: doc.phone,
+    version: doc.version,
+    coins: doc.coins,
+    lessonRecords: doc.lessonRecords,
+    training: doc.training,
+    badges: doc.badges,
+    owned: doc.owned,
+    membership: doc.membership,
+    orders: doc.orders,
+    redeemedCodes: doc.redeemedCodes,
+    controls: doc.controls,
+    controlLog: doc.controlLog || [],
+    daily: doc.daily,
+    history: doc.history,
+    assessment: doc.assessment,
+    ledger: doc.ledger,
+    guardian: doc.guardian,
+    child: doc.child,
+    serverTime: nowIso(),
+    configVersion: CONFIG.configVersion
+  }
+}

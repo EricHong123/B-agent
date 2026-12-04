@@ -10,12 +10,18 @@
 ## 运行
 
 ```bash
+cd frontapp/appBackend
+node server.mjs    # 后端 API：http://localhost:8787（可选；不启动时前端自动降级本地模拟）
+
 cd frontapp
 npm install
-npm run dev        # 开发：http://localhost:5173
+npm run dev        # 开发：http://localhost:5173（vite 已配 /api → 8787 代理）
 npm run build      # Web/PWA 产物输出 dist/
 npm run preview    # 预览构建产物：http://localhost:4173
 ```
+
+> **后端权威（v0.9.4）**：所有业务流程（结算/徽章/会员/解锁码/管控/周报/埋点）由 `frontapp/appBackend/`
+> 服务端裁决，详见其 [README](appBackend/README.md)；后端离线时前端自动降级本地模拟（PRD §6.6/§6.7）。
 
 ## 打包 App（双形态，对应 PRD §2.3「原生壳 + H5」定案）
 
@@ -140,8 +146,10 @@ frontapp/
     router.ts          # 路由 + /kid 前置守卫（未同意/无档案 → 家长端）
     store.ts           # 全局状态（localStorage 持久化、账本、每日滚动、幂等键存储）
     guard.ts           # 时长管控（模拟原生壳：单次/日累计/宵禁/护眼，demo ×0.1）
-    api.ts             # Mock 后端：契约形态对齐 Unity 蓝图 §7（幂等、服务端权威结算、outbox）
-    logic.ts           # 解锁/计划/连击/徽章评估/周报构建
+    api.ts             # 业务入口：后端优先（appBackend 权威裁决），离线/后端不可达降级本地模拟；契约对齐 Unity 蓝图 §7
+    backendClient.ts   # 后端接入：探测/token/apiCall（永不 throw，401 清 token，网络失败标记离线）
+    sync.ts            # 状态同步：bootSync/权威状态合并/结算回填/埋点增量上报/outbox 服务端补交
+    logic.ts           # 解锁/计划/连击/徽章评估/周报构建（后端 domain.mjs 镜像同源；本地兜底路径）
     voice.ts           # WebAudio 音效 + speechSynthesis 中文语音引导
     data/              # config（合规配置）/ lessons（U1 六课）/ badges / shop
     components/        # KidTopBar / KidNav / Overlays / QuestionCard
@@ -154,12 +162,12 @@ frontapp/
 | 蓝图概念 | 原型中的等价实现 |
 | --- | --- |
 | 宿主桥接协议（§2.3） | `guard.ts`（时长/宵禁事件）+ `api.createSession`（会话）；正式版由原生壳实现 |
-| 结果申报契约（§7.4） | `api.submitLessonResult`：`clientRunId` 幂等、时长下限校验、服务端复算星级/币数 |
-| 服务端权威（§7.5） | 星级与乐智币全部由 `api.ts`（mock 服务端）计算，客户端只展示回执 |
-| 离线 outbox（§7.6） | `navigator.onLine === false` 时入队，`online` 事件触发 `flushOutbox()` |
+| 结果申报契约（§7.4） | `api.submitLessonResult` → `POST /lessons/submit`：`clientRunId` 幂等、时长下限校验、服务端复算星级/币数 |
+| 服务端权威（§7.5） | 星级/乐智币/徽章/门禁全部由 **`appBackend/`（真实后端）** 裁决，客户端只展示回执 |
+| 离线 outbox（§7.6） | `navigator.onLine === false` 时入队，`online` 事件触发 `flushOutbox()`（在线时走 `POST /outbox` 服务端 replay） |
 | 时长硬管控（§3.1 红线） | `guard.ts` 独立于页面组件运行；演示模式可重置 |
 
-正式实现时：C02–C09 迁移进 Unity 容器（UaaL），家长端保持原生，本原型的 `api.ts` 契约直接替换为真实后端 Base URL。
+正式实现时：C02–C09 迁移进 Unity 容器（UaaL），家长端保持原生，本原型的 `api.ts` 契约已由 `appBackend/` 实现（前端改走 `/api` 相对路径），正式后端按同契约扩展。
 
 > **游戏容器技术路线更新（评估稿）**：见 `plans/lezhi-lelexue-cocos-upgrade-blueprint.md`（双引擎混合架构：本 Vue 版为宿主/合规壳，Cocos 为儿童端游戏容器）。
 > C0 技术验证工程已落地：**`frontapp/cocos/`**（Creator 3.8.8，桥接契约 + 舒尔特容器 Demo，用 Cocos Dashboard 打开即跑），接入方式见其 README §4。

@@ -1,0 +1,219 @@
+// server.mjs — 乐智乐学 appBackend 入口（零依赖 node:http；生产应换 Fastify/Express + 真实 DB + 渠道验签）
+// 启动：cd frontapp/appBackend && node server.mjs   （PORT 环境变量可改端口，默认 8787）
+// 前端经 vite 代理 /api → 本服务（见 frontapp/vite.config.ts），浏览器不直连本端口。
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { loadDb, getDb, saveDb, saveNow, getUser, uid, nowIso } from './db.mjs'
+import * as D from './domain.mjs'
+
+const PORT = Number(process.env.PORT || 8787)
+
+/* ---- HTTP 工具 ---- */
+function json(res, code, obj) {
+  const body = JSON.stringify(obj)
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Cache-Control': 'no-store'
+  })
+  res.end(body)
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (c) => {
+      size += c.length
+      if (size > 1024 * 1024) { reject(new Error('body_too_large')); req.destroy(); return }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      if (!chunks.length) return resolve({})
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(new Error('invalid_json')) }
+    })
+    req.on('error', reject)
+  })
+}
+
+function bearer(req) {
+  const h = req.headers.authorization || ''
+  return h.startsWith('Bearer ') ? h.slice(7) : null
+}
+
+function auth(req, res) {
+  const token = bearer(req)
+  const sess = token && getDb().sessions[token]
+  if (!sess) { json(res, 401, { ok: false, reason: 'unauthorized' }); return null }
+  return getUser(sess.phone)
+}
+
+/* ---- 路由表 ---- */
+const routes = []
+function route(method, pattern, handler, { needAuth = true } = {}) {
+  const keys = []
+  const rx = new RegExp('^' + pattern.replace(/:[^/]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)' }) + '$')
+  routes.push({ method, rx, keys, handler, needAuth })
+}
+
+/* ==== 公开 ==== */
+route('GET', '/api/healthz', (q, res) => json(res, 200, { ok: true, service: 'lezhi-appBackend', version: D.CONFIG.configVersion, serverTime: nowIso() }), { needAuth: false })
+
+route('POST', '/api/auth/send-code', (q, res, body) => {
+  const phone = String(body.phone || '')
+  if (!/^1\d{10}$/.test(phone)) return json(res, 400, { ok: false, reason: 'invalid_phone' })
+  // 原型：演示验证码恒定 123456（CONFIG.demoSmsCode）；生产接短信服务商
+  getDb().codes[phone] = { code: D.CONFIG.demoSmsCode, expiresAt: Date.now() + 10 * 60 * 1000 }
+  saveDb()
+  json(res, 200, { ok: true, demo: true, hint: '原型环境验证码：' + D.CONFIG.demoSmsCode })
+}, { needAuth: false })
+
+route('POST', '/api/auth/verify', (q, res, body) => {
+  const phone = String(body.phone || '')
+  const code = String(body.code || '')
+  if (!/^1\d{10}$/.test(phone)) return json(res, 400, { ok: false, reason: 'invalid_phone' })
+  const db = getDb()
+  const sent = db.codes[phone]
+  const isNew = !db.users[phone]
+  if (code !== D.CONFIG.demoSmsCode && !(sent && sent.code === code && sent.expiresAt > Date.now())) {
+    return json(res, 401, { ok: false, reason: 'bad_code' })
+  }
+  const user = getUser(phone)
+  const token = crypto.randomBytes(24).toString('hex')
+  db.sessions[token] = { phone, createdAt: nowIso() }
+  saveDb()
+  json(res, 200, { ok: true, token, phone, isNew })
+}, { needAuth: false })
+
+/* ==== 状态 / 配置 / 内容 ==== */
+route('GET', '/api/state', (q, res, body, doc) => json(res, 200, D.assembleState(doc)))
+
+route('GET', '/api/configs', (q, res, body, doc) => json(res, 200, {
+  configVersion: D.CONFIG.configVersion,
+  starThresholds: D.CONFIG.starThresholds,
+  minLessonSec: D.CONFIG.minLessonSec,
+  coins: D.CONFIG.coins,
+  caps: D.CONFIG.caps,
+  freeTier: D.CONFIG.freeTier,
+  prices: D.CONFIG.prices,
+  isMember: D.isMemberDoc(doc),
+  serverTime: nowIso()
+}))
+
+route('GET', '/api/content/units', (q, res, body, doc) => {
+  const member = D.isMemberDoc(doc)
+  json(res, 200, {
+    units: D.UNITS.map((u) => ({ ...u, open: u.unit === 1 || member })),
+    lessons: D.LESSONS.map((l) => ({
+      id: l.id, unit: l.unit, idx: l.idx, title: l.title, kp: l.kp,
+      locked: l.idx > 1 && (doc.lessonRecords[D.LESSONS.find((x) => x.unit === l.unit && x.idx === l.idx - 1)?.id]?.stars ?? 0) < 1,
+      stars: doc.lessonRecords[l.id]?.stars ?? 0
+    })),
+    serverTime: nowIso()
+  })
+})
+
+route('GET', '/api/content/lessons/:id', (q, res, body, doc, params) => {
+  const l = D.lessonById(params.id)
+  if (!l) return json(res, 404, { ok: false, reason: 'not_found' })
+  if (l.unit > 1 && !D.isMemberDoc(doc)) return json(res, 403, { ok: false, code: 'member_required' })
+  // 原型：内容含答案（前端本地库同构）；生产加固：答案不下发，逐题服务端判分（见 README）
+  json(res, 200, { ok: true, lesson: l })
+})
+
+/* ==== 学习流程（服务端权威结算） ==== */
+route('POST', '/api/lessons/submit', (q, res, body, doc) => {
+  json(res, 200, D.gradeLesson(doc, body || {}, { replay: false }))
+})
+
+route('POST', '/api/training/submit', (q, res, body, doc) => {
+  json(res, 200, D.gradeTraining(doc, body || {}, { replay: false }))
+})
+
+route('POST', '/api/assessment', (q, res, body, doc) => {
+  json(res, 200, D.enrollAssessment(doc, body || {}))
+})
+
+/* ==== 商业化 ==== */
+route('POST', '/api/membership/purchase', (q, res, body, doc) => {
+  const r = D.purchase(doc, String(body.plan || ''))
+  json(res, r.ok ? 200 : 400, r)
+})
+
+route('POST', '/api/membership/redeem', (q, res, body, doc) => {
+  const r = D.redeemCode(doc, body.code)
+  json(res, r.ok ? 200 : (r.reason === 'invalid' || r.reason === 'used' ? 422 : 400), r)
+})
+
+route('POST', '/api/membership/cancel-renew', (q, res, body, doc) => json(res, 200, D.cancelRenew(doc)))
+
+route('GET', '/api/orders', (q, res, body, doc) => json(res, 200, { orders: doc.orders }))
+
+route('POST', '/api/shop/redeem', (q, res, body, doc) => {
+  json(res, 200, D.shopRedeem(doc, body || {}))
+})
+
+/* ==== 管控 / 报告 / 埋点 / 离线补交 ==== */
+route('PUT', '/api/controls', (q, res, body, doc) => {
+  json(res, 200, D.putControls(doc, body.controls || body))
+})
+
+route('GET', '/api/report', (q, res, body, doc) => {
+  const weekOffset = Number(q.get('weekOffset') || 0)
+  json(res, 200, D.buildReportServer(doc, weekOffset))
+})
+
+route('POST', '/api/events', (q, res, body, doc) => json(res, 200, D.pushEvents(doc, body.events || [])))
+
+route('POST', '/api/outbox', (q, res, body, doc) => {
+  const items = Array.isArray(body.items) ? body.items.slice(0, 100) : []
+  const results = []
+  for (const it of items) {
+    if (it.kind === 'lesson') results.push({ kind: 'lesson', result: D.gradeLesson(doc, it.payload || {}, { replay: true }) })
+    else if (it.kind === 'train') results.push({ kind: 'train', result: D.gradeTraining(doc, it.payload || {}, { replay: true }) })
+  }
+  saveDb()
+  json(res, 200, { ok: true, processed: results.length, results })
+})
+
+/* ---- 服务器 ---- */
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
+  for (const r of routes) {
+    if (r.method !== req.method) continue
+    const m = url.pathname.match(r.rx)
+    if (!m) continue
+    let body = {}
+    if (req.method !== 'GET') {
+      try { body = await readBody(req) } catch (e) { return json(res, 413, { ok: false, reason: e.message }) }
+    }
+    if (r.needAuth) {
+      const doc = auth(req, res)
+      if (!doc) return
+      const params = {}
+      r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]) })
+      try { return r.handler(url.searchParams, res, body, doc, params) } catch (e) {
+        console.error('[api] error:', req.method, url.pathname, e)
+        return json(res, 500, { ok: false, reason: 'internal_error' })
+      }
+    }
+    try { return r.handler(url.searchParams, res, body, null, {}) } catch (e) {
+      console.error('[api] error:', req.method, url.pathname, e)
+      return json(res, 500, { ok: false, reason: 'internal_error' })
+    }
+  }
+  json(res, 404, { ok: false, reason: 'not_found', path: url.pathname })
+})
+
+loadDb()
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[appBackend] 乐智乐学后端 API 已启动: http://0.0.0.0:${PORT}`)
+  console.log(`[appBackend] 内容源: ${D.LESSONS.length} 课 / ${D.UNITS.length} 单元 / ${D.SKUS.length} SKU · 健康检查 GET /api/healthz`)
+})
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => { saveNow(); console.log(`\n[appBackend] ${sig} → 数据已落盘，退出`); process.exit(0) })
+}

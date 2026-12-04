@@ -1,0 +1,86 @@
+# appBackend · 乐智乐学后端 API（原型版）
+
+> 状态：v1（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
+> 定位：**所有流程的服务端权威层**——星级/乐智币/徽章/配额门禁/会员/解锁码/管控/报告全部由服务端裁决；
+> 前端（`frontapp/src`）经 vite 代理 `/api` 调用本服务，后端离线时前端自动降级本地模拟（PRD §6.6 离线兜底）。
+
+## 启动
+
+```bash
+cd frontapp/appBackend
+node --experimental-strip-types scripts/export-content.mjs  # ① 从前端 src/data 导出内容源（改课题后需重跑）
+node server.mjs                                             # ② 默认 8787 端口；PORT=xxx 可改
+```
+
+前端侧无需额外操作：`vite.config.ts` 已配 `proxy: { '/api': 'http://127.0.0.1:8787' }`，
+`npm run dev` 后浏览器用相对路径 `/api/...` 即达本服务（不直连后端端口，兼容 e2b 预览域名）。
+
+## 架构
+
+```
+appBackend/
+├── server.mjs        # HTTP 入口：路由表 + Bearer 鉴权 + CORS + JSON body（1MB 上限）
+├── db.mjs            # JSON 文件持久化（内存态 + 250ms 防抖原子写 tmp→rename；SIGINT/SIGTERM 落盘）
+├── domain.mjs        # 业务域：镜像前端 logic.ts / api.ts / config.ts 全部裁决规则（服务端权威）
+├── scripts/export-content.mjs  # src/data/lessons.ts + shop.ts → data/content.json
+└── data/
+    ├── content.json  # 内容源（18 课/3 单元/12 SKU，入库版本化）
+    └── db.json       # 运行时用户数据（gitignore，勿入库）
+```
+
+**用户模型**：手机号即账户（原型演示验证码恒 `123456`，与前端 `CONFIG.demoSmsCode` 一致）；
+`Authorization: Bearer <token>` 鉴权，token 随 `db.json` 持久化（重启不失效）。
+
+## API 一览
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/healthz` | — | 健康检查（前端启动探测用，1.5s 超时） |
+| POST | `/api/auth/send-code` | — | 发送验证码（原型恒 123456；生产接短信商） |
+| POST | `/api/auth/verify` | — | 验证码校验 → 发 token（10 分钟有效窗口） |
+| GET | `/api/state` | ✓ | 全量权威状态（学习记录/会员/管控/乐智币/订单/ redeemedCodes…） |
+| GET | `/api/configs` | ✓ | 远程配置下发（星级阈值/币值/上限/免费额度/价格；Unity 蓝图 §7.3 契约） |
+| GET | `/api/content/units` | ✓ | 单元+课程列表（含锁定/星级/会员门禁开闭） |
+| GET | `/api/content/lessons/:id` | ✓ | 单课内容（U2/U3 非会员 403） |
+| POST | `/api/lessons/submit` | ✓ | **课程结算**：时长/题量形状校验 → 星级重算 → 门禁/配额/时段裁决 → 币+徽章发放（幂等 clientRunId） |
+| POST | `/api/training/submit` | ✓ | **训练结算**：免费额度/每日上限/高阶变体会员门禁 → 首局币+徽章（幂等） |
+| POST | `/api/assessment` | ✓ | 基线测评登记（fb_assessment 徽章依赖） |
+| POST | `/api/membership/purchase` | ✓ | 购买会员（服务端模拟支付；时长叠加；生产改渠道验签后发放） |
+| POST | `/api/membership/redeem` | ✓ | **解锁码兑换**（服务端唯一权威：宽容匹配/每码每档案一次/时长叠加；422=invalid/used） |
+| POST | `/api/membership/cancel-renew` | ✓ | 取消自动续费（≤3 步合规） |
+| GET | `/api/orders` | ✓ | 订单记录 |
+| POST | `/api/shop/redeem` | ✓ | 商店兑换（乐智币余额服务端权威，防改本地存储刷币） |
+| PUT | `/api/controls` | ✓ | 管控设置（变更留痕 + **125% 上限保护**：单次≤25min/日≤50min） |
+| GET | `/api/report?weekOffset=` | ✓ | 家长周报聚合（服务端镜像 buildReport；禁功效承诺模板） |
+| POST | `/api/events` | ✓ | 埋点批量接收（无 PII；每档案 1000 条环形） |
+| POST | `/api/outbox` | ✓ | 离线补交（replay 语义：不动当日计数、徽章仍裁决、幂等） |
+
+## 服务端裁决规则（与前端镜像，服务端为准）
+
+- **星级**：testAcc ≥0.8 → 2★；≥1.0 且零提示 → 3★；否则 1★（`starThresholds`）
+- **币值**：课程 `[0,5,8,12][stars] × 热身加成1.2`；训练当日首局 +3；徽章 +10
+- **门禁**：U2/U3 会员专属；免费=每日 1 课 1 练（含热身）；6×6 舒尔特/`lissajous-hard` 追踪=会员高阶；单元内前一课 ≥1★ 顺序解锁
+- **上限**：schulte 6 / spotdiff 3 / tracking 3 每日（会员不突破）
+- **时段**：宵禁 07:00–21:00 + 学习日（demoMode 关宵禁、时长 ×0.1）；日累计分钟以服务端可观测部分裁决
+- **幂等**：`clientRunId` 去重（每档案保留最近 200 条结果）
+- **合理性**：时长 <30s 拒收；申报题量必须等于题库真实题量（防脚本伪造）
+
+## 前端接线点（src/）
+
+| 文件 | 职责 |
+| --- | --- |
+| `backendClient.ts` | 探测（healthz）/token 管理/apiCall（永不 throw，401 清 token，网络失败标记离线）/ensureAccount |
+| `sync.ts` | bootSync（启动：探测→建档→拉状态→报埋点）/pullState 合并（服务端权威，usedSec 取 max）/结算回填/事件增量上报/outbox 服务端补交 |
+| `api.ts` | 课程/训练/商店/补交四入口「后端优先、本地兜底」 |
+| `App.vue` | onMounted bootSync |
+| Signup / Controls / Subscription / Assessment / Report | 建档 / 管控 PUT / 购买·解锁码·退订 / 测评登记 / 服务端报告，均带离线降级 |
+
+## 生产加固清单（M1+，原型未做）
+
+1. **支付验签**：purchase 改为 iOS IAP / 渠道支付回执服务端验签后发放（当前为模拟）
+2. **短信服务**：send-code 接真实短信商 + 频控/图形验证码防轰炸
+3. **逐题判分**：答案不下发客户端，逐题服务端判分（当前内容含答案，仅原型演示）
+4. **DB 替换**：JSON 文件 → PostgreSQL/Mongo（db.mjs 接口面已隔离）
+5. **时区**：宵禁/学习日按监护人时区裁决（当前用服务端本地时间）
+6. **会话安全**：token 过期/刷新机制、HTTPS、限流
+7. **解锁码运营化**：批量生成/渠道分发/有效期（当前内置 3 枚演示码）

@@ -2,6 +2,7 @@
 import { store, nowIso } from '../../store'
 import { syncControls } from '../../native/bridge'
 import { track, EV } from '../../track'
+import { backendOnline, apiCall } from '../../backendClient'
 
 
 function setCtrl(key: string, value: any) {
@@ -11,6 +12,8 @@ function setCtrl(key: string, value: any) {
   store.controlLog.push({ ts: nowIso(), key, from, to: value })
   if (store.controlLog.length > 50) store.controlLog.shift()
   track(EV.controlUpdate, { key, from, to: value })
+  // 管控变更同步后端：服务端权威存储 + 125% 上限保护校验（PRD P05）
+  if (backendOnline()) void apiCall('/controls', { method: 'PUT', body: { controls: store.controls } })
   // 实时下发原生壳（PRD P05：变更 5 分钟内生效；原生实现为即时）
   void syncControls(store.controls)
 }

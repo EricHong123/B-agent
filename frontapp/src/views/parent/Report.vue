@@ -1,15 +1,30 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { buildReport } from '../../logic'
 import { track, EV } from '../../track'
+import { backendOnline, apiCall } from '../../backendClient'
 
 const weekOffset = ref(0)
-const report = computed(() => buildReport(weekOffset.value))
+const report = ref(buildReport(0))
 const trendMax = computed(() => Math.max(30, ...report.value.trend.map((t) => t.best ?? 0)))
+
+// 后端在线时用服务端聚合报告（P04 权威口径）；离线兜底本地模板计算
+async function loadReport() {
+  if (backendOnline()) {
+    const r = await apiCall(`/report?weekOffset=${weekOffset.value}`)
+    if (r.ok && r.data) {
+      report.value = r.data
+      return
+    }
+  }
+  report.value = buildReport(weekOffset.value)
+}
 
 onMounted(() => {
   track(EV.reportView, { range: report.value.rangeLabel, weekOffset: weekOffset.value })
+  void loadReport()
 })
+watch(weekOffset, () => void loadReport())
 </script>
 
 <template>

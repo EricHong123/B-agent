@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { applyBadges } from '../../logic'
 import { track, EV } from '../../track'
+import { backendOnline, apiCall } from '../../backendClient'
 import { speak, sfx } from '../../voice'
 
 const router = useRouter()
@@ -58,6 +59,8 @@ function computeBaseline() {
   }
   store.assessmentProgress = []
   track(EV.assessmentComplete, { startSize, startMode, band: band.value })
+  // 基线登记到后端（fb_assessment 徽章由服务端裁决发放）
+  if (backendOnline()) void apiCall('/assessment', { method: 'POST', body: { assessment: store.assessment } })
   const nb = applyBadges('assessment', {})
   if (nb.length) toast(`🏅 新徽章：${nb.map((b: any) => b.name).join('、')}`)
   sfx('star')

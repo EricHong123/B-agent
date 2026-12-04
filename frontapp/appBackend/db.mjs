@@ -1,0 +1,94 @@
+// db.mjs — JSON 文件持久化（原型级：内存态 + 防抖原子写；生产应替换为 PostgreSQL/Mongo）
+// 数据文件：data/db.json（运行时产物，已 gitignore；content.json 为导出内容源，入库）
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DB_FILE = path.join(__dirname, 'data', 'db.json')
+
+let db = { users: {}, sessions: {}, codes: {} }
+let saveTimer = null
+
+export function loadDb() {
+  try {
+    if (fs.existsSync(DB_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
+      db = { users: parsed.users || {}, sessions: parsed.sessions || {}, codes: parsed.codes || {} }
+      console.log(`[db] loaded ${Object.keys(db.users).length} user(s)`)
+    }
+  } catch (e) {
+    console.warn('[db] load failed, starting fresh:', e.message)
+    db = { users: {}, sessions: {}, codes: {} }
+  }
+}
+
+export function getDb() { return db }
+
+export function saveDb() {
+  if (saveTimer) return
+  saveTimer = setTimeout(() => { saveTimer = null; saveNow() }, 250)
+}
+
+export function saveNow() {
+  try {
+    const tmp = DB_FILE + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(db))
+    fs.renameSync(tmp, DB_FILE)
+  } catch (e) {
+    console.warn('[db] save failed:', e.message)
+  }
+}
+
+/* ---- 基础工具（与前端 store.ts 同构） ---- */
+export function uid() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+}
+export function nowIso(d = new Date()) { return d.toISOString() }
+export function todayStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/* ---- 用户文档 ---- */
+export function defaultControls() {
+  return {
+    sessionLimitMin: 20, dailyLimitMin: 40, eyeCareMin: 20,
+    curfewEnabled: true, curfewStart: '07:00', curfewEnd: '21:00',
+    autoUpgrade: true, weeklyDays: [1, 2, 3, 4, 5], demoMode: true
+  }
+}
+export function defaultDaily(date = todayStr()) {
+  return { date, usedSec: 0, sessions: 0, lessonsDone: 0, trainsDone: 0, warmupDone: false, trainCount: {}, firstTrainGranted: {}, gamesPlayedToday: [] }
+}
+
+export function newUserDoc(phone) {
+  return {
+    phone, createdAt: nowIso(),
+    guardian: null, child: null,
+    coins: 0, version: 1,
+    lessonRecords: {},
+    training: [],
+    badges: {},
+    owned: [],
+    membership: null,
+    orders: [],
+    redeemedCodes: [],
+    controls: defaultControls(),
+    daily: defaultDaily(),
+    history: [],
+    assessment: null,
+    ledger: [],
+    events: [],
+    // 幂等去重（服务端权威）
+    processedRunIds: [],
+    runResults: {}
+  }
+}
+
+export function getUser(phone) {
+  if (!db.users[phone]) {
+    db.users[phone] = newUserDoc(phone)
+    saveDb()
+  }
+  return db.users[phone]
+}

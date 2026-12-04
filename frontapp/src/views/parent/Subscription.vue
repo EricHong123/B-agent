@@ -4,6 +4,7 @@ import { store, uid, nowIso, toast } from '../../store'
 import { CONFIG } from '../../data/config'
 import { REDEEM_CODES, normalizeCode } from '../../data/codes'
 import { isNative, iapAvailable, iapProducts, iapPurchase } from '../../native/bridge'
+import { backendOnline, apiCall } from '../../backendClient'
 import { track, EV } from '../../track'
 
 const showPay = ref<any>(null)
@@ -73,7 +74,19 @@ async function confirmPay() {
     return
   }
 
-  // 浏览器原型：模拟支付
+  // 浏览器原型：后端在线时走服务端模拟支付（会员/订单以服务端为权威）
+  if (backendOnline()) {
+    const r = await apiCall('/membership/purchase', { method: 'POST', body: { plan: plan.id } })
+    if (r.ok && r.data && r.data.ok) {
+      store.membership = r.data.membership
+      store.orders.unshift(r.data.order)
+      track(EV.payResult, { plan: plan.id, channel: 'backend_simulated', status: 'purchased' })
+      showPay.value = null
+      toast('会员已开通（服务端模拟支付，不产生真实扣款）')
+      return
+    }
+  }
+  // 兜底：本地模拟支付（后端离线）
   await new Promise((r) => setTimeout(r, 600))
   track(EV.payResult, { plan: plan.id, channel: 'simulated', status: 'purchased' })
   grantMembership(plan, '支付成功（模拟）')
@@ -84,6 +97,8 @@ function cancelRenew() {
   track(EV.renewCancel, { plan: store.membership ? store.membership.plan : 'unknown' })
   if (store.membership) {
     store.membership.autoRenew = false
+    // 同步后端（服务端为续费状态的权威记录）
+    if (backendOnline()) void apiCall('/membership/cancel-renew', { method: 'POST', body: {} })
     toast('已关闭自动续费，权益保留至到期日')
   }
   showCancel.value = false
@@ -97,12 +112,32 @@ function cancelRenew() {
  * - 兑换码不进支付通道，订单记录以 ¥0 入账便于家长对账。
  * 原型内置演示码；正式版由服务端签发验证（data/codes.ts 头注）。
  */
-function redeem() {
+async function redeem() {
   const code = normalizeCode(redeemInput.value)
   if (!code) {
     toast('请输入解锁码')
     return
   }
+  // 后端在线：解锁码由服务端唯一权威校验（每码每档案限用一次，防改本地存储重复使用）
+  if (backendOnline()) {
+    const r = await apiCall('/membership/redeem', { method: 'POST', body: { code } })
+    if (r.ok || r.status === 422) {
+      const res = r.data
+      if (res && res.ok) {
+        store.membership = res.membership
+        store.orders.unshift(res.order)
+        if (!store.redeemedCodes.includes(code)) store.redeemedCodes.push(code)
+        track(EV.redeemCode, { result: 'ok', days: res.days })
+        toast(`🎉 兑换成功 · 会员已延长 ${res.days} 天`)
+        redeemInput.value = ''
+        return
+      }
+      track(EV.redeemCode, { result: res && res.reason === 'used' ? 'used' : 'invalid' })
+      toast(res && res.reason === 'used' ? '该解锁码已被使用过啦' : '解锁码不正确，请核对后重新输入')
+      return
+    }
+  }
+  // 兜底：本地校验（后端离线时）
   const def = REDEEM_CODES.find((c) => normalizeCode(c.code) === code)
   if (!def) {
     track(EV.redeemCode, { result: 'invalid' })

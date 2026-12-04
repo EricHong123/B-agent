@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { createSession } from '../../api'
+import { ensureAccount } from '../../backendClient'
 import { CONFIG } from '../../data/config'
 import { track, EV } from '../../track'
 
@@ -32,6 +33,8 @@ async function submit() {
     idMasked: maskId(gId.value.trim()),
     consent: { privacyVer: CONFIG.agreements.privacyVer, childVer: CONFIG.agreements.childVer, signedAt: nowIso() }
   }
+  // 监护人建档成功后静默创建后端账号（在线时后续所有流程经 appBackend 权威裁决）
+  void ensureAccount(phone.value)
   busy.value = false
   // 无 PII：只记录步骤与结果，不记录手机号/姓名/证件号
   track(EV.onboardStep, { step: 'signup_done', result: 'ok', privacyVer: CONFIG.agreements.privacyVer })

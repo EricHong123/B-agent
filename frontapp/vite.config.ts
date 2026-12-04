@@ -40,7 +40,16 @@ export default defineConfig({
     })
   ],
   // e2b 预览域名等非 localhost Host 需要放行（原型环境）
-  server: { host: '0.0.0.0', port: 5173, allowedHosts: true },
+  // /api → appBackend（frontapp/appBackend，node server.mjs，默认 8787）：
+  // 所有流程经后端 API 控制；浏览器只用相对路径，不直连后端端口
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    allowedHosts: true,
+    proxy: {
+      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false }
+    }
+  },
   preview: { host: '0.0.0.0', port: 4173, strictPort: true },
   build: { chunkSizeWarningLimit: 800 }
 })
