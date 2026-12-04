@@ -36,4 +36,6 @@ router.beforeEach((to) => {
 
 router.afterEach((to) => {
   store.currentSide = (to.meta && (to.meta.side as string)) || 'system'
+  // 离开页面时停止未播完的语音引导（避免跨页面语音串扰）
+  try { window.speechSynthesis?.cancel() } catch { /* noop */ }
 })

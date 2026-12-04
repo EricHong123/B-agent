@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue'
+import type { TrackEvent } from './track'
 
 export const STORAGE_KEY = 'lezhi_lelexue_v1'
 
@@ -83,6 +84,7 @@ export interface AppState {
   currentSide: string
   toasts: { id: string; msg: string }[]
   assessmentProgress: string[]
+  trackLog: TrackEvent[]
 }
 
 function defaultControls(): Controls {
@@ -132,7 +134,8 @@ export function defaultState(): AppState {
     lastSyncAt: null,
     currentSide: 'system',
     toasts: [],
-    assessmentProgress: []
+    assessmentProgress: [],
+    trackLog: []
   }
 }
 

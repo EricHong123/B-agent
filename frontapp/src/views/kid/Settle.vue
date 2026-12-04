@@ -5,6 +5,7 @@ import { store } from '../../store'
 import { LESSONS } from '../../data/lessons'
 import { nextLessonId } from '../../logic'
 import { speak, sfx } from '../../voice'
+import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 
 const router = useRouter()
@@ -17,6 +18,10 @@ onMounted(() => {
     router.replace('/kid/map')
     return
   }
+  track(EV.settleView, {
+    lessonId: s.value.lessonId, stars: s.value.stars ?? 0, coins: s.value.coins ?? 0,
+    warmupBonus: !!s.value.warmupBonus, queued: !!s.value.queued, rejected: !!s.value.rejected
+  })
   sfx('star')
   window.setTimeout(() => sfx('coin'), 500)
   if (s.value.queued) speak('完成啦！联网后成绩会自动记录。')

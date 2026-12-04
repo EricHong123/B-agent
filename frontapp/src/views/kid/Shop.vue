@@ -4,6 +4,7 @@ import { store, uid, toast, ownsSku } from '../../store'
 import { redeem } from '../../api'
 import { SKUS } from '../../data/shop'
 import { sfx, speak } from '../../voice'
+import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 
@@ -34,6 +35,7 @@ async function doRedeem() {
   const res: any = await redeem(sku.id, sku.price, sku.name, uid())
   busy.value = false
   confirmSku.value = null
+  track(EV.redeemResult, { sku: sku.id, price: sku.price, accepted: !!res.accepted, code: res.code || '', duplicated: !!res.duplicated })
   if (res.accepted) {
     sfx('coin')
     toast(`兑换成功："${sku.name}"！`)

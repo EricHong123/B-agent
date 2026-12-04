@@ -5,6 +5,7 @@ import { LESSONS } from '../../data/lessons'
 import { store, uid, nowIso, toast } from '../../store'
 import { submitLessonResult } from '../../api'
 import { speak, sfx } from '../../voice'
+import { track, EV } from '../../track'
 import QuestionCard from '../../components/QuestionCard.vue'
 import KidTopBar from '../../components/KidTopBar.vue'
 
@@ -42,6 +43,7 @@ const currentQ = computed(() => {
 
 onMounted(() => {
   speak(`我们一起来学：${lesson.value.title}`)
+  track(EV.lessonStart, { lessonId: lesson.value.id, unit: lesson.value.unit })
 })
 
 function storyNext() {
@@ -106,8 +108,16 @@ async function finish() {
     practiceTotal: stats.value.practiceTotal,
     testCorrect: stats.value.testCorrect,
     testTotal: stats.value.testTotal,
-    hints: stats.value.hints
+    hints: stats.value.hints,
+    warmupDoneAtSubmit: store.daily.warmupDone
   }
+  track(EV.lessonComplete, {
+    lessonId: lesson.value.id,
+    durationSec,
+    testCorrect: stats.value.testCorrect,
+    testTotal: stats.value.testTotal,
+    hints: stats.value.hints
+  })
   const res: any = await submitLessonResult(payload)
   if (res && res.queued) {
     store.lastSettle = { queued: true, lessonId: payload.lessonId }

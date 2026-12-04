@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { createSession } from '../../api'
 import { CONFIG } from '../../data/config'
+import { track, EV } from '../../track'
 
 const router = useRouter()
 const phone = ref('')
@@ -32,6 +33,8 @@ async function submit() {
     consent: { privacyVer: CONFIG.agreements.privacyVer, childVer: CONFIG.agreements.childVer, signedAt: nowIso() }
   }
   busy.value = false
+  // 无 PII：只记录步骤与结果，不记录手机号/姓名/证件号
+  track(EV.onboardStep, { step: 'signup_done', result: 'ok', privacyVer: CONFIG.agreements.privacyVer })
   toast('注册完成，监护人同意已留痕')
   router.push('/parent/profile')
 }

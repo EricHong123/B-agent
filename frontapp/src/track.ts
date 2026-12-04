@@ -1,0 +1,40 @@
+// 数据埋点模块（PRD §7.1 核心事件表）
+// 原则：全部事件无 PII（不含昵称/手机号/姓名），属性用 id 不用内容。
+// 原型实现：本地环形缓冲（上限 500 条，随 store 持久化），家长端 P07 可导出。
+// 生产实现：替换为监控/数数 SDK 上报（crash/anr 类事件接宿主监控，非自建——PRD §7.1 备注）。
+import { store, nowIso } from './store'
+
+export interface TrackEvent {
+  ts: string
+  event: string
+  props: Record<string, unknown>
+}
+
+const CAP = 500
+
+export function track(event: string, props: Record<string, unknown> = {}): void {
+  store.trackLog.push({ ts: nowIso(), event, props })
+  if (store.trackLog.length > CAP) store.trackLog.splice(0, store.trackLog.length - CAP)
+}
+
+/** 事件名常量（与 PRD §7.1 表一一对应；新增事件先补 PRD 表再写代码） */
+export const EV = {
+  appLaunch: 'app_launch',
+  onboardStep: 'onboard_step',
+  assessmentComplete: 'assessment_complete',
+  focusHubView: 'focus_hub_view',
+  focusGameStart: 'focus_game_start',
+  focusGameComplete: 'focus_game_complete',
+  trainCapHit: 'train_cap_hit',
+  lessonStart: 'lesson_start',
+  lessonComplete: 'lesson_complete',
+  settleView: 'settle_view',
+  badgeUnlock: 'badge_unlock',
+  redeemResult: 'redeem_result',
+  timeLimitHit: 'time_limit_hit',
+  reportView: 'report_view',
+  controlUpdate: 'control_update',
+  subscribeClick: 'subscribe_click',
+  payResult: 'pay_result',
+  renewCancel: 'renew_cancel'
+} as const

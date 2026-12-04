@@ -43,6 +43,13 @@ iOS：`npx cap add ios`（需 macOS + Xcode）后同流程。
 
 正式版按 PRD §2.3 桥接表补齐原生硬能力：时长/宵禁强制拦截、IAP 支付、推送、实名 SDK。
 
+## 数据埋点（PRD §7.1）
+
+`src/track.ts` 实现首批 18 个核心事件（`app_launch`、`focus_game_start/complete`、`lesson_start/complete`、
+`settle_view`、`badge_unlock`、`time_limit_hit`、`control_update`、`pay_result` 等），
+**全部无 PII**（属性用 id/分桶值，不含昵称、手机号、姓名），本地环形缓冲 500 条随 store 持久化，
+家长端「数据与隐私中心 → 导出数据」可随 JSON 一并核查。生产实现替换为监控/数数 SDK 上报即可，事件名与属性以 PRD §7.1 表为准。
+
 ## 原生壳硬能力（`plugins/` 本地插件，PRD §2.3 桥接表）
 
 三块硬能力实现为 Capacitor 本地插件（Android 原生 + H5 桥接 + 浏览器降级三件套）：

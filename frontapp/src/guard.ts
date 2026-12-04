@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { store, ensureDailyRoll } from './store'
 import { isNative, syncControls as syncNativeControls, nativeEndSession, nativeResetToday } from './native/bridge'
+import { track, EV } from './track'
 
 // 模拟「原生壳」的时长管控（PRD §3.1）：
 // 生产实现应由原生层保障（Unity 崩溃/被杀仍计费拦截）；原型用全局 interval 模拟。
@@ -47,6 +48,7 @@ function tick(): void {
   guard.sessionSec += 1
   store.daily.usedSec += 1
   eyeSec += 1
+  const prevLock = guard.lock
   if (inCurfew()) {
     guard.lock = 'curfew'
   } else if (store.daily.usedSec >= L.day) {
@@ -56,7 +58,9 @@ function tick(): void {
   } else if (!guard.eyeCare && eyeSec >= L.eye) {
     guard.eyeCare = true
     guard.eyeCountdown = store.controls.demoMode ? 5 : 20
+    track(EV.timeLimitHit, { type: 'eye_care' })
   }
+  if (!prevLock && guard.lock) track(EV.timeLimitHit, { type: guard.lock })
   if (guard.eyeCare) {
     guard.eyeCountdown -= 1
     if (guard.eyeCountdown <= 0) {

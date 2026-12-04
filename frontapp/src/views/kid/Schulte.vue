@@ -2,10 +2,11 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
-import { submitTrainingResult } from '../../api'
+import { submitTrainingResult, getDailyPlan } from '../../api'
 import { CONFIG } from '../../data/config'
 import { sfx, speak } from '../../voice'
 import { bestSchulteTimeSec } from '../../logic'
+import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 
 const route = useRoute()
@@ -48,6 +49,7 @@ function checkCap(): boolean {
   if (task !== 'free') return true
   if ((store.daily.trainCount['schulte'] || 0) >= CONFIG.caps.schulte) {
     phase.value = 'capped'
+    track(EV.trainCapHit, { game: 'schulte' })
     speak('今天练够啦，明天继续！')
     return false
   }
@@ -58,6 +60,10 @@ function startWith(s: number, m: 'pattern' | 'number') {
   if (!checkCap()) return
   size.value = s
   mode.value = m
+  track(EV.focusGameStart, {
+    game: 'schulte', size: s, mode: m, task,
+    seq: (store.daily.trainCount['schulte'] || 0) + 1
+  })
   const n = s * s
   const arr = Array.from({ length: n }, (_, i) => ({ v: i + 1, done: false, wrong: false }))
   for (let i = n - 1; i > 0; i--) {
@@ -113,6 +119,10 @@ function resume() { paused.value = false; sfx('click') }
 async function finish(done: boolean) {
   if (timer) { window.clearInterval(timer); timer = null }
   const timeSec = Math.round(elapsed.value * 10) / 10
+  track(EV.focusGameComplete, {
+    game: 'schulte', size: size.value, mode: mode.value, task, done,
+    timeSec, errors: errors.value, distractions: distractions.value
+  })
   const prevBest = bestSchulteTimeSec(size.value)
   const res: any = await submitTrainingResult({
     clientRunId: uid(), game: 'schulte', size: size.value, mode: mode.value,
@@ -149,6 +159,11 @@ function playAgain() {
   startWith(size.value, mode.value)
 }
 function backHub() { router.replace('/kid/focus') }
+// 热身完成后的学习闭环入口（PRD C02：热身 → 上课拿专注加成）
+function goLesson() {
+  const id = getDailyPlan().lessonId
+  router.replace(`/kid/lesson/${id}`)
+}
 
 const cellFont = computed(() => (size.value <= 4 ? '2rem' : size.value === 5 ? '1.6rem' : '1.15rem'))
 const progressText = computed(() => `${Math.min(next.value - 1, size.value * size.value)}/${size.value * size.value}`)
@@ -253,6 +268,7 @@ onUnmounted(() => {
           <template v-if="result.prevBest != null"> · 个人最佳 {{ Math.round(result.prevBest) }} 秒</template>
         </div>
         <div class="rp-btns">
+          <button v-if="task === 'warmup'" class="btn btn-teal" @click="goLesson">📚 去上今天的课</button>
           <button v-if="task !== 'assessment'" class="btn btn-ghost" @click="playAgain">再玩一次</button>
           <button class="btn btn-primary" @click="backHub">返回训练馆</button>
         </div>

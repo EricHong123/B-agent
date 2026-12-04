@@ -18,6 +18,8 @@ export interface LessonResultPayload {
   testCorrect: number
   testTotal: number
   hints: number
+  /** 提交当时的热身完成状态快照（离线补交时按提交时点结算专注加成，而非补交时点） */
+  warmupDoneAtSubmit?: boolean
 }
 
 export interface TrainPayload {
@@ -45,7 +47,7 @@ function dupMark(runId: string, res: any): void {
   }
 }
 
-async function submitLessonInternal(p: LessonResultPayload): Promise<any> {
+async function submitLessonInternal(p: LessonResultPayload, replay = false): Promise<any> {
   const dup = dupCheck(p.clientRunId)
   if (dup) return { ...dup, duplicated: true }
   // 合理性校验（模拟服务端）：时长下限，防止脚本刷课
@@ -56,17 +58,21 @@ async function submitLessonInternal(p: LessonResultPayload): Promise<any> {
   let stars = 1
   if (testAcc >= CONFIG.starThresholds.twoStar) stars = 2
   if (testAcc >= CONFIG.starThresholds.threeStarAcc && p.hints === 0) stars = 3
-  const warmupBonus = store.daily.warmupDone ? CONFIG.coins.warmupBonus : 1
+  // 专注加成按「提交时点」的热身状态判定（离线补交可能已跨天，不能用补交时点的当日状态）
+  const warmupDone = replay ? (p.warmupDoneAtSubmit ?? false) : store.daily.warmupDone
+  const warmupBonus = warmupDone ? CONFIG.coins.warmupBonus : 1
   const coins = Math.round(CONFIG.coins.lessonByStars[stars] * warmupBonus)
   const old = store.lessonRecords[p.lessonId]
+  // completedAt 用原始完成时间（补交不篡改历史），无原始时间才落当前时间
   store.lessonRecords[p.lessonId] = {
     stars: Math.max(old?.stars ?? 0, stars),
     accuracy: Math.max(old?.accuracy ?? 0, testAcc),
     hints: p.hints,
     attempts: (old?.attempts ?? 0) + 1,
-    completedAt: nowIso()
+    completedAt: p.finishedAt || nowIso()
   }
-  store.daily.lessonsDone += 1
+  // 离线补交不改「今日」计数（跨天补交会把成绩算到错误的日期上）
+  if (!replay) store.daily.lessonsDone += 1
   const ledgerId = addLedger(coins, `课程结算 ${p.lessonId} ${stars}星${warmupBonus > 1 ? '（专注加成）' : ''}`)
   const res: any = {
     accepted: true,
@@ -83,7 +89,7 @@ async function submitLessonInternal(p: LessonResultPayload): Promise<any> {
   return res
 }
 
-async function submitTrainInternal(p: TrainPayload): Promise<any> {
+async function submitTrainInternal(p: TrainPayload, replay = false): Promise<any> {
   const dup = dupCheck(p.clientRunId)
   if (dup) return { ...dup, duplicated: true }
   store.training.push({
@@ -101,14 +107,17 @@ async function submitTrainInternal(p: TrainPayload): Promise<any> {
   ensureDailyRoll()
   const res: any = { accepted: p.done, coins: 0, newBadges: [] as any[], profileVersion: 0, serverTime: nowIso(), queued: false }
   if (p.done) {
-    store.daily.trainsDone += 1
-    store.daily.trainCount[p.game] = (store.daily.trainCount[p.game] || 0) + 1
-    if (!store.daily.gamesPlayedToday.includes(p.game)) store.daily.gamesPlayedToday.push(p.game)
-    if (p.warmup) store.daily.warmupDone = true
-    if (!p.assessment && !store.daily.firstTrainGranted[p.game]) {
-      store.daily.firstTrainGranted[p.game] = true
-      res.coins = CONFIG.coins.trainFirstOfDay
-      addLedger(res.coins, `专注训练当日首局（${p.game}）`)
+    // 离线补交不修改「今日」状态（跨天补交时当日计数/首局奖励/热身标记都属于原日期，不能错记）
+    if (!replay) {
+      store.daily.trainsDone += 1
+      store.daily.trainCount[p.game] = (store.daily.trainCount[p.game] || 0) + 1
+      if (!store.daily.gamesPlayedToday.includes(p.game)) store.daily.gamesPlayedToday.push(p.game)
+      if (p.warmup) store.daily.warmupDone = true
+      if (!p.assessment && !store.daily.firstTrainGranted[p.game]) {
+        store.daily.firstTrainGranted[p.game] = true
+        res.coins = CONFIG.coins.trainFirstOfDay
+        addLedger(res.coins, `专注训练当日首局（${p.game}）`)
+      }
     }
     res.newBadges = applyBadges('train', p)
   }
@@ -149,8 +158,9 @@ export async function submitTrainingResult(p: TrainPayload) {
 export async function flushOutbox(): Promise<number> {
   const items = [...store.outbox]
   for (const it of items) {
-    if (it.kind === 'lesson') await submitLessonInternal(it.payload as LessonResultPayload)
-    else await submitTrainInternal(it.payload as TrainPayload)
+    // replay=true：按提交时点结算，不触碰「今日」计数（详见各 internal 函数注释）
+    if (it.kind === 'lesson') await submitLessonInternal(it.payload as LessonResultPayload, true)
+    else await submitTrainInternal(it.payload as TrainPayload, true)
     const i = store.outbox.indexOf(it)
     if (i >= 0) store.outbox.splice(i, 1)
   }

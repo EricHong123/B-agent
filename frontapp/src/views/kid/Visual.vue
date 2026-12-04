@@ -6,6 +6,7 @@ import { submitTrainingResult } from '../../api'
 import { CONFIG } from '../../data/config'
 import { SKIN_THEME } from '../../data/shop'
 import { sfx, speak } from '../../voice'
+import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 
 const route = useRoute()
@@ -87,9 +88,11 @@ function genScene() {
 
 function startSpot() {
   if (task === 'free' && sdCapped()) {
+    track(EV.trainCapHit, { game: 'spotdiff' })
     toast('今天练够啦，明天再来！')
     return
   }
+  track(EV.focusGameStart, { game: 'spotdiff', size: 0, mode: currentTheme(), task })
   genScene()
   sdPhase.value = 'play'
   speak('找出两幅图里不一样的地方，点出来吧！')
@@ -129,6 +132,10 @@ async function finishSpot(done: boolean) {
   if (sdTimer) { window.clearInterval(sdTimer); sdTimer = null }
   const timeUsed = 90 - Math.max(0, sdTime.value)
   const hintsUsed = 2 - sdHintsLeft.value
+  track(EV.focusGameComplete, {
+    game: 'spotdiff', size: 0, mode: currentTheme(), task, done,
+    timeSec: timeUsed, found: found.value.length, hints: hintsUsed, mistakes: sdMistakes.value
+  })
   const res: any = await submitTrainingResult({
     clientRunId: uid(), game: 'spotdiff', size: 0, mode: currentTheme(),
     warmup: task === 'warmup', assessment: task === 'assessment', done, ts: nowIso(),
@@ -161,9 +168,11 @@ const trCapped = () => (store.daily.trainCount['tracking'] || 0) >= CONFIG.caps.
 
 function startTracking() {
   if (task === 'free' && trCapped()) {
+    track(EV.trainCapHit, { game: 'tracking' })
     toast('今天练够啦，明天再来！')
     return
   }
+  track(EV.focusGameStart, { game: 'tracking', size: 0, mode: 'lissajous', task })
   trPhase.value = 'run'
   trFollowMs.value = 0
   trLoss.value = 0
@@ -219,6 +228,10 @@ async function finishTracking(giveUp: boolean) {
   if (trRAF) { cancelAnimationFrame(trRAF); trRAF = null }
   const followRate = Math.round((trFollowMs.value / (TR_DURATION * 1000)) * 100)
   const avgDev = trDevN.value ? Math.round((trDevSum.value / trDevN.value) * 10) / 10 : 0
+  track(EV.focusGameComplete, {
+    game: 'tracking', size: 0, mode: 'lissajous', task, done: !giveUp,
+    followRate, losses: trLoss.value, avgDev
+  })
   trResult.value = { followRate, losses: trLoss.value, avgDev }
   trPhase.value = 'result'
   const res: any = await submitTrainingResult({
@@ -348,7 +361,6 @@ onUnmounted(() => {
           <div class="rp-sub">跟随率 · 跟丢 {{ trResult.losses }} 次 · 平均偏差 {{ trResult.avgDev }}</div>
           <div class="rp-btns">
             <button v-if="task !== 'assessment'" class="btn btn-ghost" @click="retry">再玩一次</button>
-            <button v-if="trPhase === 'result'" class="btn btn-ghost" style="display: none;"></button>
             <button class="btn btn-primary" @click="backHub">返回训练馆</button>
           </div>
         </div>

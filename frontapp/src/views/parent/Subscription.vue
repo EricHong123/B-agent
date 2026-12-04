@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
 import { CONFIG } from '../../data/config'
 import { isNative, iapAvailable, iapProducts, iapPurchase } from '../../native/bridge'
+import { track, EV } from '../../track'
 
 const router = useRouter()
 const showPay = ref<any>(null)
@@ -32,7 +33,10 @@ function grantMembership(plan: any, statusText: string) {
   showPay.value = null
 }
 
-function buy(plan: any) { showPay.value = plan }
+function buy(plan: any) {
+  showPay.value = plan
+  track(EV.subscribeClick, { plan: plan.id, price: plan.price })
+}
 
 async function confirmPay() {
   const plan = showPay.value
@@ -45,6 +49,7 @@ async function confirmPay() {
     toast('正在连接 Google Play 计费…')
     await iapProducts([PLAN_SKU[plan.id]])
     const res = await iapPurchase(PLAN_SKU[plan.id])
+    track(EV.payResult, { plan: plan.id, channel: 'play_billing', status: res.status })
     if (res.status === 'purchased') {
       grantMembership(plan, 'Play 购买成功（待服务端验签）')
       toast('会员已开通（正式版将改为服务端验签后发放）')
@@ -61,11 +66,13 @@ async function confirmPay() {
 
   // 浏览器原型：模拟支付
   await new Promise((r) => setTimeout(r, 600))
+  track(EV.payResult, { plan: plan.id, channel: 'simulated', status: 'purchased' })
   grantMembership(plan, '支付成功（模拟）')
   toast('会员已开通（原型模拟支付，不产生真实扣款）')
 }
 
 function cancelRenew() {
+  track(EV.renewCancel, { plan: store.membership ? store.membership.plan : 'unknown' })
   if (store.membership) {
     store.membership.autoRenew = false
     toast('已关闭自动续费，权益保留至到期日')

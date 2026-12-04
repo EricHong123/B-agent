@@ -18,11 +18,14 @@ const dataJson = computed(() =>
       trainingCount: store.training.length,
       trainingRecent: store.training.slice(-20),
       coins: store.coins,
-      ledgerCount: store.ledger.length,
+      ledger: store.ledger,
       badges: Object.keys(store.badges),
       owned: store.owned,
       assessment: store.assessment,
-      membership: store.membership
+      membership: store.membership,
+      // 埋点事件（PRD §7.1：全部无 PII，可随数据导出一并核查）
+      trackEventCount: store.trackLog.length,
+      trackEvents: store.trackLog
     },
     null,
     2

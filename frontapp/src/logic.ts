@@ -2,6 +2,7 @@ import { store, todayStr, dayIndex, nowIso, addLedger } from './store'
 import { LESSONS } from './data/lessons'
 import { BADGES } from './data/badges'
 import { CONFIG } from './data/config'
+import { track, EV } from './track'
 
 export function recommendGame(): string {
   return Math.abs(dayIndex()) % 2 === 0 ? 'schulte' : 'spotdiff'
@@ -106,6 +107,7 @@ export function applyBadges(_kind: string, _payload: any): { id: string; name: s
     store.badges[id] = nowIso()
     const def = BADGES.find((b) => b.id === id)
     addLedger(CONFIG.coins.badge, `徽章解锁：${def ? def.name : id}`)
+    track(EV.badgeUnlock, { id, series: def ? def.series : 'unknown' })
     if (def) out.push({ id: def.id, name: def.name, series: def.series, emoji: def.emoji })
   }
   return out

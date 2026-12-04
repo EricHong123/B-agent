@@ -6,6 +6,7 @@ import { getDailyPlan } from '../../api'
 import { CONFIG } from '../../data/config'
 import { bestSchulteTimeSec, schulteTrend } from '../../logic'
 import { speak } from '../../voice'
+import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
 
@@ -37,6 +38,7 @@ function goVisual() {
 }
 
 onMounted(() => {
+  track(EV.focusHubView, { warmupDone: store.daily.warmupDone, auto: route.query.auto === 'warmup' })
   if (route.query.auto === 'warmup' && !store.daily.warmupDone) {
     goWarmup()
     return

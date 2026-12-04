@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router'
 import { store, nowIso } from '../../store'
 import { syncControls } from '../../native/bridge'
+import { track, EV } from '../../track'
 
 const router = useRouter()
 
@@ -11,6 +12,7 @@ function setCtrl(key: string, value: any) {
   ;(store.controls as any)[key] = value
   store.controlLog.push({ ts: nowIso(), key, from, to: value })
   if (store.controlLog.length > 50) store.controlLog.shift()
+  track(EV.controlUpdate, { key, from, to: value })
   // 实时下发原生壳（PRD P05：变更 5 分钟内生效；原生实现为即时）
   void syncControls(store.controls)
 }

@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { buildReport } from '../../logic'
+import { track, EV } from '../../track'
 
 const router = useRouter()
 const weekOffset = ref(0)
 const report = computed(() => buildReport(weekOffset.value))
 const trendMax = computed(() => Math.max(30, ...report.value.trend.map((t) => t.best ?? 0)))
+
+onMounted(() => {
+  track(EV.reportView, { range: report.value.rangeLabel, weekOffset: weekOffset.value })
+})
 </script>
 
 <template>

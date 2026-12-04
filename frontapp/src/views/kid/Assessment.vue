@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { applyBadges } from '../../logic'
+import { track, EV } from '../../track'
 import { speak, sfx } from '../../voice'
 import KidTopBar from '../../components/KidTopBar.vue'
 
@@ -29,7 +30,8 @@ onMounted(() => {
 
 // 基线换算（PRD §6.1）：只定训练起点，不给儿童展示分数/等级标签
 function computeBaseline() {
-  const recs = store.training.filter((t) => t.assessment)
+  // 取「最近一次」测评记录（倒序），重测后基线以新成绩为准
+  const recs = store.training.filter((t) => t.assessment).slice().reverse()
   const s3 = recs.find((t) => t.size === 3)
   const s5 = recs.find((t) => t.size === 5)
   const tr = recs.find((t) => t.game === 'tracking')
@@ -56,6 +58,7 @@ function computeBaseline() {
     doneAt: nowIso()
   }
   store.assessmentProgress = []
+  track(EV.assessmentComplete, { startSize, startMode, band: band.value })
   const nb = applyBadges('assessment', {})
   if (nb.length) toast(`🏅 新徽章：${nb.map((b: any) => b.name).join('、')}`)
   sfx('star')

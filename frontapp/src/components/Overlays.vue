@@ -25,7 +25,7 @@ const lockInfo = computed(() => {
       return {
         emoji: '🌃',
         title: '现在是休息时间',
-        desc: `休息时段为 ${store.controls.curfewStart} – ${store.controls.curfewEnd}，早点休息才能长得高！`,
+        desc: `今天的学习时段是 ${store.controls.curfewStart} – ${store.controls.curfewEnd}，现在已经过啦。早点休息才能长得高！`,
         btn: '',
         action: null
       }
