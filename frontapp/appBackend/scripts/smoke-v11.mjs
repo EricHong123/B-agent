@@ -164,5 +164,22 @@ console.log('== 7) 监护密码找回（验证码 → 重置 → 新密码可验
   }
 }
 
+console.log('== v1.11.0 账号档案（登录恢复）：脱敏存储 + /state 回读 ==')
+{
+  const t = await register(`138${S.slice(1)}8`, '7788')
+  const p = await j(`${B}/auth/profile`, {
+    method: 'POST', headers: auth(t),
+    body: JSON.stringify({
+      guardian: { nameMasked: '张**', idMasked: '**********3456', consent: { privacyVer: 'p1', childVer: 'c1', signedAt: new Date().toISOString() } },
+      child: { nickname: '小乐', ageBand: '5-6', gender: '', createdAt: new Date().toISOString() }
+    })
+  })
+  ok('profile 写入成功', p.data?.ok === true, JSON.stringify(p.data))
+  const st = (await j(`${B}/state`, { headers: auth(t) })).data
+  ok('/state 回读：脱敏格式 + 昵称一致', st?.guardian?.nameMasked === '张**' && /[*]{2,}/.test(String(st?.guardian?.idMasked)) && st?.child?.nickname === '小乐', JSON.stringify({ g: st?.guardian, c: st?.child }))
+  // 明文不入档：整份 state 不得出现完整 18 位证件号形态
+  ok('无明文证件号形态（正则扫描 state）', !/"[0-9]{17}[0-9Xx]"/.test(JSON.stringify(st)))
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -130,6 +130,7 @@ const coolingDays = computed(() => {
       <div class="set-row"><span>🎤 麦克风</span><b>不申请（语音引导为设备合成播放）</b></div>
       <div class="set-row"><span>📍 位置</span><b>不申请、不收集</b></div>
       <div class="set-row"><span>🗂️ 存储</span><span class="hint-text">仅用于课程资源缓存（正式版）</span></div>
+      <div class="set-row"><span>🔑 账号档案</span><span class="hint-text">监护人脱敏信息与儿童昵称/年龄段存于账号用于登录恢复；申请删除数据将连带清除</span></div>
       <div class="note-card" style="margin-top: 10px;">
         最小化收集（PRD §8.3）：不采集与服务无关的任何个人信息；内部执行最小授权与年度合规审计。
       </div>

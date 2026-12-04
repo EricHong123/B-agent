@@ -20,6 +20,11 @@ export function getBackendToken(): string | null {
   return readToken()?.token ?? null
 }
 
+/** 当前会话关联的手机号（v1.11.0 登录恢复档案时用；与 token 同源存储） */
+export function getBackendTokenPhone(): string | null {
+  return readToken()?.phone ?? null
+}
+
 /** 保存后端会话 token（注册流程验证码校验通过后调用） */
 export function saveBackendToken(token: string, phone: string): void {
   try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, phone } as TokenDoc)) } catch { /* noop */ }

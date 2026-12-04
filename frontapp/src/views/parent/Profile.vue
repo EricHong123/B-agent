@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { speak } from '../../voice'
 import { track, EV } from '../../track'
+import { apiCall } from '../../backendClient'
 
 const router = useRouter()
 const nickname = ref('')
@@ -15,6 +16,8 @@ function finish() {
   if (!n) { toast('请给孩子起个昵称（不需要真实姓名）'); return }
   if (n.length > 12) { toast('昵称不超过 12 个字'); return }
   store.child = { nickname: n, ageBand: ageBand.value, gender: gender.value, createdAt: nowIso() }
+  // v1.11.0 账号档案（登录恢复）：昵称/年龄段同步服务端（失败不阻塞建档；昵称非真实姓名）
+  void apiCall('/auth/profile', { method: 'POST', body: { child: store.child } })
   // 无 PII：年龄段是分桶值，不含昵称
   track(EV.onboardStep, { step: 'profile_done', result: 'ok', ageBand: ageBand.value })
   toast('儿童档案已创建')

@@ -5,6 +5,7 @@ import { store, todayStr, toast } from '../../store'
 import { guard } from '../../guard'
 import { buildReport } from '../../logic'
 import { isNative, pushEnable, pushDisable, demoNotify } from '../../native/bridge'
+import { clearBackendToken } from '../../backendClient'
 
 async function togglePush(ev: Event) {
   const input = ev.target as HTMLInputElement
@@ -29,6 +30,16 @@ async function togglePush(ev: Event) {
 
 const router = useRouter()
 const report = computed(() => buildReport(0))
+
+// v1.11.0 退出登录：清会话与本机监护人/儿童状态（学习记录在服务端账号内，重新登录自动恢复）
+function logout() {
+  if (!window.confirm('退出后需重新用手机号+验证码登录；学习记录保存在账号里，不会丢失。确定退出吗？')) return
+  clearBackendToken()
+  store.guardian = null
+  store.child = null
+  toast('已退出登录')
+  router.replace('/parent/login')
+}
 
 const usedMin = computed(() => Math.floor(store.daily.usedSec / 60))
 const limitMin = computed(() => Math.round(guard.dayLimitSec / 60))
@@ -129,6 +140,10 @@ const entries = [
       <button v-for="e in entries" :key="e.path" class="entry" @click="router.push(e.path)">
         <span class="e-emoji">{{ e.emoji }}</span>{{ e.label }}
       </button>
+    </div>
+
+    <div style="text-align: center; margin-top: 14px;">
+      <button class="link-btn" style="color: #b66;" @click="logout">退出登录</button>
     </div>
   </div>
 </template>

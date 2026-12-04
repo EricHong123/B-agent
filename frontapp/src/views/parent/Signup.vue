@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { createSession } from '../../api'
 import { apiCall, saveBackendToken, backendOnline, getBackendToken } from '../../backendClient'
@@ -8,7 +8,9 @@ import { CONFIG, IS_DEV } from '../../data/config'
 import { track, EV } from '../../track'
 
 const router = useRouter()
-const phone = ref('')
+const route = useRoute()
+// v1.11.0 登录页引导补注册：预填手机号（query 参数）
+const phone = ref(typeof route.query.phone === 'string' ? route.query.phone.slice(0, 11) : '')
 const code = ref('')
 const gName = ref('')
 const gId = ref('')
@@ -77,6 +79,11 @@ async function submit() {
     idMasked: maskId(gId.value.trim()),
     consent: { privacyVer: CONFIG.agreements.privacyVer, childVer: CONFIG.agreements.childVer, signedAt: nowIso() }
   }
+  // v1.11.0 账号档案（登录恢复）：仅同步脱敏信息到服务端（白名单裁剪在后端）；失败不阻塞注册
+  void apiCall('/auth/profile', {
+    method: 'POST',
+    body: { guardian: { nameMasked: store.guardian.nameMasked, idMasked: store.guardian.idMasked, consent: store.guardian.consent } }
+  })
   busy.value = false
   // 无 PII：只记录步骤与结果，不记录手机号/姓名/证件号
   track(EV.onboardStep, { step: 'signup_done', result: 'ok', privacyVer: CONFIG.agreements.privacyVer })
@@ -93,6 +100,9 @@ function v_hint() {
   <div class="p-wrap">
     <div class="p-card">
       <h3>① 手机号验证</h3>
+      <div class="hint-text" style="margin-bottom: 8px;">
+        已注册过？<button class="link-btn" @click="router.push('/parent/login')">直接登录 →</button>
+      </div>
       <div class="field">
         <label>监护人手机号</label>
         <input v-model="phone" class="input" inputmode="numeric" maxlength="11" placeholder="请输入 11 位手机号">

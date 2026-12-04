@@ -3,7 +3,7 @@
 import { store, nowIso, addLedger } from './store'
 import { CONFIG } from './data/config'
 import { track, EV } from './track'
-import { probeBackend, ensureAccount, apiCall, backendOnline, getBackendToken } from './backendClient'
+import { probeBackend, ensureAccount, apiCall, backendOnline, getBackendToken, getBackendTokenPhone } from './backendClient'
 
 /** 启动同步：探测 → 建档 → 拉状态 → 报埋点（App.vue onMounted 调用；后端离线时静默跳过） */
 export async function bootSync(): Promise<void> {
@@ -21,6 +21,27 @@ export async function pullState(): Promise<boolean> {
   if (!r.ok || !r.data) return false
   const s = r.data
   store.version = Math.max(store.version, s.version || 1)
+  // v1.11.0 账号档案恢复（登录）：本地缺失时用服务端脱敏档案回填（guardian 需含 consent 留痕）
+  if (!store.guardian && s.guardian?.consent?.signedAt) {
+    store.guardian = {
+      phone: getBackendTokenPhone() || '',
+      nameMasked: String(s.guardian.nameMasked || ''),
+      idMasked: String(s.guardian.idMasked || ''),
+      consent: {
+        privacyVer: String(s.guardian.consent.privacyVer || ''),
+        childVer: String(s.guardian.consent.childVer || ''),
+        signedAt: String(s.guardian.consent.signedAt)
+      }
+    }
+  }
+  if (!store.child && s.child?.nickname) {
+    store.child = {
+      nickname: String(s.child.nickname),
+      ageBand: String(s.child.ageBand || '5-6'),
+      gender: String(s.child.gender || ''),
+      createdAt: String(s.child.createdAt || '')
+    }
+  }
   store.coins = s.coins ?? store.coins
   store.membership = s.membership ?? null
   store.owned = s.owned ?? store.owned

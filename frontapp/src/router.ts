@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { store } from './store'
+import { getBackendToken } from './backendClient'
 
 // meta.title 供 App 级统一顶栏（App.vue <AppHead/>）显示；
 // noBack: 隐藏返回键（引导流程 / 结算页）；bare: 不渲染顶栏（启动页）。
@@ -17,6 +18,7 @@ const routes = [
   { path: '/kid/shop', component: () => import('./views/kid/Shop.vue'), meta: { side: 'kid', title: '🛍️ 乐智币商店' } },
   { path: '/kid/settings', component: () => import('./views/kid/Settings.vue'), meta: { side: 'kid', title: '⚙️ 设置' } },
   { path: '/parent/signup', component: () => import('./views/parent/Signup.vue'), meta: { side: 'parent', title: '👨‍👩‍👧 注册与监护人同意（P01）', noBack: true } },
+  { path: '/parent/login', component: () => import('./views/parent/Login.vue'), meta: { side: 'parent', title: '🔑 家长登录', noBack: true } },
   { path: '/parent/profile', component: () => import('./views/parent/Profile.vue'), meta: { side: 'parent', title: '🧒 创建儿童档案（P02）', noBack: true } },
   { path: '/parent/home', component: () => import('./views/parent/Home.vue'), meta: { side: 'parent', title: '👋 家长专区' } },
   { path: '/parent/report', component: () => import('./views/parent/Report.vue'), meta: { side: 'parent', title: '📊 学习报告（P04）' } },
@@ -34,6 +36,10 @@ router.beforeEach((to) => {
   if (to.path.startsWith('/kid')) {
     if (!store.guardian || !store.guardian.consent) return { path: '/parent/signup' }
     if (!store.child) return { path: '/parent/profile' }
+  }
+  // v1.11.0 家长端（登录/注册除外）：需监护人同意留痕；有会话 → 登录页恢复档案，无会话 → 注册页
+  if (to.path.startsWith('/parent') && to.path !== '/parent/login' && to.path !== '/parent/signup') {
+    if (!store.guardian?.consent) return { path: getBackendToken() ? '/parent/login' : '/parent/signup' }
   }
   return true
 })

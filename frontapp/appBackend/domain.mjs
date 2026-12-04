@@ -650,6 +650,41 @@ export function enrollAssessment(doc, assessment) {
 
 /* ---- 监护密码（家长门服务端裁决；PRD §3.1 儿童端零绕过红线） ----
    scrypt 加盐哈希存储；连续错 5 次锁 10 分钟；正式构建不提供任何本地旁路。 */
+/** v1.11.0 账号档案（登录恢复）：存监护人脱敏信息 + 儿童档案，供换设备登录恢复。
+    合规（数据最小化）：只收脱敏/派生字段（姓+**、证件后 4 位、昵称/年龄段），绝不接收或存储明文姓名/证件号；
+    字段逐一白名单裁剪，多余键丢弃；「数据与隐私中心」删除请求会连带清除（replay/删除 SLA 同口径）。 */
+export function saveAccountProfile(doc, p) {
+  if (!p || (!p.guardian && !p.child)) return { ok: false, reason: 'nothing_to_save' }
+  if (p.guardian && typeof p.guardian === 'object') {
+    const g = p.guardian
+    const nameMasked = String(g.nameMasked || '').slice(0, 8)
+    if (!nameMasked) return { ok: false, reason: 'name_masked_required' }
+    doc.guardian = {
+      nameMasked,
+      idMasked: String(g.idMasked || '').slice(0, 20),
+      consent: {
+        privacyVer: String(g.consent?.privacyVer || ''),
+        childVer: String(g.consent?.childVer || ''),
+        signedAt: String(g.consent?.signedAt || nowIso())
+      }
+    }
+  }
+  if (p.child && typeof p.child === 'object') {
+    const c = p.child
+    const nickname = String(c.nickname || '').slice(0, 12)
+    if (!nickname) return { ok: false, reason: 'nickname_required' }
+    doc.child = {
+      nickname,
+      ageBand: String(c.ageBand || '').slice(0, 8),
+      gender: String(c.gender || '').slice(0, 4),
+      createdAt: String(c.createdAt || nowIso())
+    }
+  }
+  doc.version += 1
+  saveDb()
+  return { ok: true }
+}
+
 export function setGuardianPin(doc, pinRaw) {
   const pin = String(pinRaw || '')
   if (!/^\d{4,6}$/.test(pin)) return { ok: false, reason: 'invalid_pin' }

@@ -3,13 +3,15 @@ import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { store } from '../../store'
 import { CONFIG } from '../../data/config'
+import { getBackendToken } from '../../backendClient'
 
 const router = useRouter()
 
 // C01 启动页：合规闸门（适龄提示/备案公示）→ 按状态分流
 onMounted(() => {
   window.setTimeout(() => {
-    if (!store.guardian || !store.guardian.consent) router.replace('/parent/signup')
+    // v1.11.0：有会话但本机无档案 → 登录页恢复（账号档案服务端权威）
+    if (!store.guardian || !store.guardian.consent) router.replace(getBackendToken() ? '/parent/login' : '/parent/signup')
     else if (!store.child) router.replace('/parent/profile')
     else router.replace('/kid/map')
   }, 1200)

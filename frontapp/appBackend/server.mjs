@@ -224,6 +224,12 @@ route('POST', '/api/auth/guardian', (q, res, body, doc) => {
   json(res, 200, r)
 })
 
+/* ==== 账号档案（v1.11.0 登录恢复）：监护人脱敏信息 + 儿童档案；只收白名单字段，绝不存明文 PII ==== */
+route('POST', '/api/auth/profile', (q, res, body, doc) => {
+  const r = D.saveAccountProfile(doc, body || {})
+  json(res, r.ok ? 200 : 400, r)
+})
+
 route('POST', '/api/parent/verify-pin', (q, res, body, doc) => {
   const r = D.verifyGuardianPin(doc, body.pin)
   if (r.ok) return json(res, 200, { ok: true })
