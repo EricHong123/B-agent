@@ -40,6 +40,7 @@ const NAVS = [
   { path: '/admin/revenue', label: '💰 营收', cap: 'revenue' },
   { path: '/admin/codes', label: '🎫 授权码', cap: 'codes' },
   { path: '/admin/reports', label: '📈 报表', cap: 'reports' },
+  { path: '/admin/retention', label: '🔁 留存', cap: 'reports' },
   { path: '/admin/admins', label: '🔐 管理员', cap: 'admins' }
 ]
 // me 未就绪时先全显（避免导航闪烁），拿到 caps 后再按权限过滤
@@ -110,7 +111,7 @@ function logout() {
 <template>
   <div class="ops-layout">
     <aside class="ops-side">
-      <div class="ops-logo">乐智乐学<small>运营管理平台 v1.14</small></div>
+      <div class="ops-logo">乐智乐学<small>运营管理平台 v1.15</small></div>
       <nav class="ops-nav">
         <router-link v-for="n in visibleNavs" :key="n.path" :to="n.path" :class="{ on: route.path === n.path }">{{ n.label }}</router-link>
       </nav>

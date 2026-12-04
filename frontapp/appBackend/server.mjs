@@ -435,6 +435,12 @@ route('GET', '/api/ops/export/orders', (q, res, body, doc, params, req) => {
   json(res, 200, { ok: true, filename: r.filename, truncated: r.truncated, csv: r.csv })
 }, { needAuth: false })
 
+route('GET', '/api/ops/retention', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'reports')
+  if (!me) return
+  json(res, 200, { ok: true, ...OPS.opsRetention() })
+}, { needAuth: false })
+
 route('GET', '/api/ops/codes/stats', (q, res, body, doc, params, req) => {
   const me = opsAuth(req, res, 'codes')
   if (!me) return

@@ -109,5 +109,22 @@ console.log('== 5) v1.14.0 导出与渠道效果 ==')
   ok('无 token 导出 → 401', an.status === 401, String(an.status))
 }
 
+console.log('== 6) v1.15.0 留存漏斗 ==')
+{
+  const r = await ops(T, '/retention')
+  ok('留存接口 200 + 结构完整', r.status === 200 && !!r.data?.totals && Array.isArray(r.data?.cohorts), String(r.status))
+  const t = r.data?.totals || {}
+  ok('留存率口径自洽（0 ≤ Dn ≤ 100）', [t.d1Rate, t.d7Rate, t.d30Rate].every((x) => typeof x === 'number' && x >= 0 && x <= 100), JSON.stringify(t))
+  ok('D1 人数不超过注册数', (t.d1 || 0) <= (t.registered || 0), `${t.d1} > ${t.registered}`)
+  const c = (r.data?.cohorts || [])[0]
+  ok('批次行含注册日与计数', !!c && !!c.date && typeof c.reg === 'number', JSON.stringify(c))
+  const noTok = await ops(null, '/retention')
+  ok('无 token 留存 → 401', noTok.status === 401, String(noTok.status))
+  const fin = await ops(FT, '/retention')
+  ok('finance 可看留存（reports 权限）', fin.status === 200, String(fin.status))
+  const sup = await ops(T, '/retention')
+  ok('owner 可看留存', sup.status === 200, String(sup.status))
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -141,7 +141,7 @@ async function loadTS(relPath) {
 console.log('== 0) 编译并加载 ops 页面组件 ==')
 const comps = {}
 let loadOK = true
-for (const n of ['Layout', 'Dashboard', 'Users', 'Orders', 'Revenue', 'Codes', 'Reports', 'Admins']) {
+for (const n of ['Layout', 'Dashboard', 'Users', 'Orders', 'Revenue', 'Codes', 'Reports', 'Retention', 'Admins']) {
   try {
     comps[n] = await loadSFC(`../src/views/ops/${n}.vue`)
     ok(`${n}.vue 编译加载`, !!comps[n])
@@ -177,6 +177,7 @@ const router = createRouter({
       { path: 'revenue', component: comps.Revenue },
       { path: 'codes', component: comps.Codes },
       { path: 'reports', component: comps.Reports },
+      { path: 'retention', component: comps.Retention },
       { path: 'admins', component: comps.Admins }
     ]
   }]
@@ -189,6 +190,7 @@ const CASES = [
   ['/admin/revenue', ['营收分析'], '营收页'],
   ['/admin/codes', ['授权码'], '授权码页'],
   ['/admin/reports', ['报表'], '报表页'],
+  ['/admin/retention', ['留存'], '留存页'],
   ['/admin/admins', ['管理员'], '管理员页']
 ]
 

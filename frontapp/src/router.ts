@@ -31,6 +31,7 @@ const routes = [
       { path: 'revenue', component: () => import('./views/ops/Revenue.vue') },
       { path: 'codes', component: () => import('./views/ops/Codes.vue') },
       { path: 'reports', component: () => import('./views/ops/Reports.vue') },
+      { path: 'retention', component: () => import('./views/ops/Retention.vue') },
       { path: 'admins', component: () => import('./views/ops/Admins.vue') }
     ]
   },

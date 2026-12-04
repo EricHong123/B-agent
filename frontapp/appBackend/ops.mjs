@@ -455,3 +455,65 @@ export function opsCodeStats() {
     totals: { ...totals, unused: totals.issued - totals.used - totals.revoked, redeemRate: totals.issued - totals.revoked > 0 ? Math.round((totals.used / (totals.issued - totals.revoked)) * 1000) / 10 : 0 }
   }
 }
+
+/* ==== v1.15.0 E5-03：留存漏斗与对账台账 ==== */
+
+/**
+ * 留存漏斗（D0/D1/D7/D30 + 活跃分层）。
+ * 口径（PRD §7.1：埋点无 PII，留存只用聚合计数）：
+ * - 注册日 = 用户 createdAt 的日期
+ * - 活跃 = 当日有完课/训练记录，或 history 中有当日条目
+ * - D1/D7/D30 = 注册后第 N 天（按自然日差）仍活跃的用户占比
+ * 沙箱数据多为同日注册，D1+ 天然偏低，属正常现象（页面已注明）。
+ */
+export function opsRetention() {
+  const db = getDb()
+  const dayKey = (iso) => String(iso || '').slice(0, 10)
+  const diffDays = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
+
+  const buckets = new Map() // 注册日 → { reg, d1, d7, d30 }
+  let activesToday = 0
+  const today = todayStr()
+
+  for (const u of Object.values(db.users)) {
+    const reg = dayKey(u.createdAt)
+    if (!reg) continue
+    const g = buckets.get(reg) || { date: reg, reg: 0, d1: 0, d7: 0, d30: 0 }
+    g.reg += 1
+
+    // 收集该用户的活跃日集合
+    const activeDays = new Set()
+    const d = u.daily
+    if (d && d.date && ((d.lessonsDone || 0) + (d.trainsDone || 0)) > 0) activeDays.add(d.date)
+    for (const h of (u.history || [])) if (h.date) activeDays.add(h.date)
+    for (const r of Object.values(u.lessonRecords || {})) if (r?.completedAt) activeDays.add(dayKey(r.completedAt))
+    for (const t of (u.training || [])) if (t?.ts) activeDays.add(dayKey(t.ts))
+    if (activeDays.has(today)) activesToday += 1
+
+    const age = diffDays(u.createdAt + 'T00:00:00Z', today + 'T00:00:00Z')
+    for (const [k, n] of [['d1', 1], ['d7', 7], ['d30', 30]]) {
+      // 仅统计「已经过了那一天」的注册用户，否则分母被未来用户稀释
+      if (age >= n) {
+        for (let i = 1; i <= n; i += 1) {
+          const day = new Date(Date.parse(u.createdAt) + i * 86400000).toISOString().slice(0, 10)
+          if (activeDays.has(day)) { g[k] += 1; break }
+        }
+      }
+    }
+    buckets.set(reg, g)
+  }
+
+  const rows = [...buckets.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30)
+  const tot = rows.reduce((a, r) => ({ reg: a.reg + r.reg, d1: a.d1 + r.d1, d7: a.d7 + r.d7, d30: a.d30 + r.d30 }), { reg: 0, d1: 0, d7: 0, d30: 0 })
+  const rate = (n, d) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0)
+  return {
+    today,
+    activesToday,
+    cohorts: rows,
+    totals: {
+      registered: tot.reg,
+      d1: tot.d1, d7: tot.d7, d30: tot.d30,
+      d1Rate: rate(tot.d1, tot.reg), d7Rate: rate(tot.d7, tot.reg), d30Rate: rate(tot.d30, tot.reg)
+    }
+  }
+}

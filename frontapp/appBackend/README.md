@@ -90,6 +90,7 @@ appBackend/
 | GET | `/api/ops/revenue` | revenue | 营收聚合（日/月序列 + 总额/付费用户/ARPPU） |
 | GET | `/api/ops/trend` | reports | 注册/订单/营收按日趋势（7/30/90 天） |
 | GET/POST | `/api/ops/codes` `/codes/generate` `/codes/revoke` | codes | 授权码：列表（fresh/used/revoked + 核销反查）/ 批量生成（≤500，同 codes.json 码源）/ 撤销 |
+| GET | `/api/ops/retention` | reports | **v1.15.0** 留存漏斗：D1/D7/D30 + 按注册日批次；仅统计「已过该日」的注册用户，避免分母被稀释 |
 | GET | `/api/ops/codes/stats` | codes | **v1.14.0** 渠道效果：按 channel 聚合发放/核销/撤销 + 核销率（分母排除撤销码） |
 | GET | `/api/ops/export/users` | users | **v1.14.0** 用户导出 CSV（脱敏；支持 `q`/`member=all\|member\|free`；上限 5000 行，超出标记 `truncated`） |
 | GET | `/api/ops/export/orders` | orders | **v1.14.0** 订单导出 CSV（财务对账；支持 `status`/`from`/`to`） |
