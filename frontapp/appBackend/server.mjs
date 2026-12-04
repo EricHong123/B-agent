@@ -339,7 +339,11 @@ function opsAuth(req, res, cap = '') {
     console.warn(`[ops] 401 ${req.method} ${cap || '(no-cap)'} token=${token ? `${token.slice(0, 6)}…(len ${token.length})` : 'MISSING'}`)
     json(res, 401, { ok: false, reason: 'unauthorized' }); return null
   }
-  if (cap && !OPS.can(me.admin, cap)) { json(res, 403, { ok: false, reason: 'forbidden' }); return null }
+  if (cap && !OPS.can(me.admin, cap)) {
+    console.warn(`[ops] 403 ${req.method} cap=${cap} actor=${me.admin.username}`)
+    json(res, 403, { ok: false, reason: 'forbidden' }); return null
+  }
+  opsLog(req, new URL(req.url, 'http://x'), token, `actor=${me.admin.username}`)
   return me
 }
 

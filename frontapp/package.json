@@ -1,7 +1,7 @@
 {
   "name": "lezhi-lelexue-frontapp",
   "private": true,
-  "version": "1.13.3",
+  "version": "1.13.4",
   "type": "module",
   "description": "乐智乐学 MVP 前端原型（Vue 3 + TypeScript + Vite）—— 实现 plans/lezhi-lelexue-mvp-prd.md 的儿童端 C01-C10 与家长端 P01-P08",
   "scripts": {

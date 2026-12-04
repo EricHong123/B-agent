@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 运营后台框架：深色侧边栏 + 顶栏（管理员信息/改密/退出）；未登录/会话失效 → /admin/login
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onErrorCaptured, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { opsCall, opsToken, clearOpsToken, opsDiagnostics } from '../../opsClient'
 import '../ops/ops.css'
@@ -15,6 +15,23 @@ const newPwd = ref('')
 const pwdMsg = ref('')
 const diag = ref<any[]>([])
 const showDiag = ref(false)
+/** 子页面渲染/运行异常：捕获后显示出来，绝不静默白屏 */
+const crash = ref('')
+
+// 捕获子路由组件的渲染与生命周期异常（Vue 3 onErrorCaptured）
+onErrorCaptured((e: any, _inst, info) => {
+  crash.value = `页面异常（${info}）：${e?.message || String(e)}`
+  note(`捕获异常 ${info}: ${e?.message || e}`)
+  return false // 阻止继续冒泡，由本页展示
+})
+
+function note(line: string) {
+  // 路由/异常轨迹并入诊断面板（opsClient 的诊断只覆盖网络请求）
+  diag.value = [...diag.value, { at: new Date().toISOString().slice(11, 19), line }].slice(-20)
+}
+
+// 路由切换轨迹：确认点击导航后子页是否真的挂载
+watch(() => route.path, (p) => note(`路由 → ${p}`), { immediate: true })
 
 const NAVS = [
   { path: '/admin/dashboard', label: '📊 概览', cap: 'overview' },
@@ -68,7 +85,12 @@ async function fetchMe() {
 }
 onMounted(() => {
   void fetchMe()
-  window.setInterval(() => { diag.value = opsDiagnostics() }, 2000)
+  // 合并 opsClient 的网络诊断与本页的路由/异常轨迹
+  window.setInterval(() => {
+    const net = opsDiagnostics()
+    const ui = diag.value.filter((d) => !net.some((n) => n.at === d.at && n.line === d.line))
+    diag.value = [...ui, ...net].slice(-20)
+  }, 2000)
 })
 
 async function changePwd() {
@@ -110,6 +132,9 @@ function logout() {
             <div v-if="!diag.length" class="ops-note">暂无记录</div>
           </div>
         </div>
+        <div v-if="crash" class="ops-banner" style="background: #ffe9e9; border-color: #ffb3b3; color: #a11;">
+          🛑 {{ crash }}
+        </div>
         <div v-if="loadErr" class="ops-banner" style="display: flex; justify-content: space-between; align-items: center;">
           <span>⚠️ {{ loadErr }}</span>
           <button class="ops-btn" @click="fetchMe">重试</button>
@@ -126,9 +151,8 @@ function logout() {
         <div v-if="me?.mustChangePass && !showPwd" class="ops-banner">
           ⚠️ 当前为初始密码，请立即通过右上角「修改密码」更换。
         </div>
-        <!-- 会话未就绪时不渲染子页，避免子页各自发请求造成 401 风暴 -->
-        <router-view v-if="ready" :me="me" />
-        <div v-else-if="!loadErr" class="ops-note" style="padding: 24px;">正在载入运营数据…</div>
+        <!-- 子页始终渲染：任何子页异常都会通过 onErrorCaptured 显示在上方横幅，不会白屏 -->
+        <router-view :me="me" />
       </div>
     </div>
   </div>

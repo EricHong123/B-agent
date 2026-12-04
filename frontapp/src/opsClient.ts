@@ -9,8 +9,16 @@
 // 3) 跨标签页同步（storage 事件）+ 诊断链路（页面右下角可查，便于定位再次出现的退出原因）。
 const OPS_TOKEN_KEY = 'lezhi_ops_token_v1'
 
-/** 会话单一真源：非空即视为已登录，不受 localStorage 被清影响 */
-let currentToken: string | null = null
+/**
+ * 会话存放于 globalThis（而非模块级变量）。
+ * 原因：模块级变量在两种情况下会丢——① 开发服务器热更新重建模块实例；
+ * ② 同一模块被不同实例加载（Login 与 Layout 各持一份）导致写入互相看不见。
+ * globalThis 在两者之间都稳定存在，因此登录写入的 token 一定能被后续页面读到。
+ * localStorage 仍保留，用于「刷新/重开页面后恢复会话」。
+ */
+const g = globalThis as any
+if (!g.__lezhiOpsSession) g.__lezhiOpsSession = { token: null as string | null }
+const sess: { token: string | null } = g.__lezhiOpsSession
 
 type Diag = { at: string; line: string }
 /** 环形诊断日志（仅保留最近 20 条，不含任何 PII/密码） */

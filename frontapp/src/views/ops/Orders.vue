@@ -44,6 +44,7 @@ const pages = () => (data.value ? Math.max(1, Math.ceil(data.value.total / data.
           </tr>
         </tbody>
       </table>
+      <div v-if="data && !data.items.length" class="ops-note" style="padding: 14px 0;">没有符合条件的订单。</div>
       <div class="ops-pager" v-if="data">
         共 {{ data.total }} 单 ·
         <button class="ops-btn ghost" :disabled="page <= 1" @click="load(page - 1)">上一页</button>

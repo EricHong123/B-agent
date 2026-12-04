@@ -43,6 +43,7 @@ const pages = () => (data.value ? Math.max(1, Math.ceil(data.value.total / data.
           </tr>
         </tbody>
       </table>
+      <div v-if="data && !data.items.length" class="ops-note" style="padding: 14px 0;">没有匹配的用户（可清空检索条件后重试）。</div>
       <div class="ops-pager" v-if="data">
         共 {{ data.total }} 人 ·
         <button class="ops-btn ghost" :disabled="page <= 1" @click="load(page - 1)">上一页</button>
