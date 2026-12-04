@@ -2,7 +2,7 @@
 // 运营后台框架：深色侧边栏 + 顶栏（管理员信息/改密/退出）；未登录/会话失效 → /admin/login
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { opsCall, opsToken, clearOpsToken } from '../../opsClient'
+import { opsCall, opsToken, clearOpsToken, opsDiagnostics } from '../../opsClient'
 import '../ops/ops.css'
 
 const route = useRoute()
@@ -13,6 +13,8 @@ const showPwd = ref(false)
 const oldPwd = ref('')
 const newPwd = ref('')
 const pwdMsg = ref('')
+const diag = ref<any[]>([])
+const showDiag = ref(false)
 
 const NAVS = [
   { path: '/admin/dashboard', label: '📊 概览', cap: 'overview' },
@@ -29,16 +31,46 @@ const visibleNavs = computed(() => {
   return NAVS.filter((n) => me.value.caps?.includes('*') || me.value.caps?.includes(n.cap) || n.cap === 'admins')
 })
 
+/** 会话就绪：拿到管理员信息才认为登录完成 */
+const ready = ref(false)
+let retried = false
+
 async function fetchMe() {
   loadErr.value = ''
-  if (!opsToken()) { router.replace('/admin/login'); return }
+  const token = opsToken()
+  if (!token) {
+    // 内存与存储都没有会话 → 明确提示原因，而不是静默弹回登录页
+    loadErr.value = '未检测到登录会话（可能因浏览器拦截了本地存储）。请重新登录。'
+    ready.value = false
+    return
+  }
   const r = await opsCall('/me')
-  if (r.ok) { me.value = r.data.admin; return }
-  // 修复：仅 401（会话确实失效）才弹回登录；网络错误/5xx 给重试条，不误登出
-  if (r.status === 401) { router.replace('/admin/login'); return }
-  loadErr.value = '与服务器的连接暂时中断（不会退出登录），请重试。'
+  if (r.ok) {
+    me.value = r.data.admin
+    ready.value = true
+    retried = false
+    return
+  }
+  ready.value = false
+  if (r.status === 401) {
+    // 会话确实失效：清会话并回登录页（这是唯一的自动登出路径）
+    clearOpsToken()
+    router.replace('/admin/login')
+    return
+  }
+  // 网络错误/5xx：自动重试一次，仍失败则显示重试条，绝不静默登出
+  if (!retried) {
+    retried = true
+    loadErr.value = '暂时连不上服务器，正在重试…'
+    window.setTimeout(() => void fetchMe(), 1500)
+    return
+  }
+  loadErr.value = '与服务器的连接中断（不会退出登录），请点击重试。'
 }
-onMounted(fetchMe)
+onMounted(() => {
+  void fetchMe()
+  window.setInterval(() => { diag.value = opsDiagnostics() }, 2000)
+})
 
 async function changePwd() {
   pwdMsg.value = ''
@@ -66,11 +98,19 @@ function logout() {
       <div class="ops-top">
         <div class="who" v-if="me"><b>{{ me.name }}</b>@{{ me.username }} · {{ me.role }}</div>
         <div style="display: flex; gap: 8px;">
+          <button class="ops-btn ghost" @click="showDiag = !showDiag">诊断</button>
           <button class="ops-btn ghost" @click="showPwd = !showPwd">修改密码</button>
           <button class="ops-btn danger" @click="logout">退出</button>
         </div>
       </div>
       <div class="ops-content">
+        <div v-if="showDiag" class="ops-panel">
+          <h3>会话诊断（最近 20 条，不含敏感信息）</h3>
+          <div style="font-family: monospace; font-size: 12px; line-height: 1.7; max-height: 260px; overflow: auto;">
+            <div v-for="(d, i) in diag" :key="i">{{ d.at }} — {{ d.line }}</div>
+            <div v-if="!diag.length" class="ops-note">暂无记录</div>
+          </div>
+        </div>
         <div v-if="loadErr" class="ops-banner" style="display: flex; justify-content: space-between; align-items: center;">
           <span>⚠️ {{ loadErr }}</span>
           <button class="ops-btn" @click="fetchMe">重试</button>
@@ -87,7 +127,9 @@ function logout() {
         <div v-if="me?.mustChangePass && !showPwd" class="ops-banner">
           ⚠️ 当前为初始密码，请立即通过右上角「修改密码」更换。
         </div>
-        <router-view :me="me" />
+        <!-- 会话未就绪时不渲染子页，避免子页各自发请求造成 401 风暴 -->
+        <router-view v-if="ready" :me="me" />
+        <div v-else-if="!loadErr" class="ops-note" style="padding: 24px;">正在载入运营数据…</div>
       </div>
     </div>
   </div>

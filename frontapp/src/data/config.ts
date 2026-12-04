@@ -4,7 +4,7 @@ export const IS_DEV = import.meta.env.DEV
 
 export const CONFIG = {
   productName: '乐智乐学',
-  version: '1.13.1',
+  version: '1.13.2',
   // M1 错误监控：Sentry DSN 就位前为空 → 走自建 /api/client-errors 通道（src/monitor.ts）；
   // 拿到 DSN 后填入并切 @sentry/vue（见 monitor.ts 顶部接入点说明）
   monitor: { sentryDsn: '' },

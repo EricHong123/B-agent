@@ -328,7 +328,11 @@ function opsAuth(req, res, cap = '') {
   const h = req.headers.authorization || ''
   const token = h.startsWith('Bearer ') ? h.slice(7) : ''
   const me = OPS.opsMe(token)
-  if (!me) { json(res, 401, { ok: false, reason: 'unauthorized' }); return null }
+  if (!me) {
+    // 诊断：记录鉴权失败时的 token 形态（只记长度/前 6 位，不落敏感值）
+    console.warn(`[ops] 401 ${req.method} ${cap || '(no-cap)'} token=${token ? `${token.slice(0, 6)}…(len ${token.length})` : 'MISSING'}`)
+    json(res, 401, { ok: false, reason: 'unauthorized' }); return null
+  }
   if (cap && !OPS.can(me.admin, cap)) { json(res, 403, { ok: false, reason: 'forbidden' }); return null }
   return me
 }
