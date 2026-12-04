@@ -253,8 +253,10 @@ route('PUT', '/api/controls', (q, res, body, doc) => {
 })
 
 route('GET', '/api/report', (q, res, body, doc) => {
-  const weekOffset = Number(q.get('weekOffset') || 0)
-  json(res, 200, D.buildReportServer(doc, weekOffset))
+  // v1.3.0：range=week|month & offset=N；向后兼容 weekOffset=N（≙ range=week&offset=N）
+  const range = q.get('range') === 'month' ? 'month' : 'week'
+  const offset = Number(q.get('offset') ?? (range === 'week' ? q.get('weekOffset') : null) ?? 0) || 0
+  json(res, 200, D.buildReportServer(doc, offset, new Date(), range))
 })
 
 route('POST', '/api/events', (q, res, body, doc) => json(res, 200, D.pushEvents(doc, body.events || [])))
