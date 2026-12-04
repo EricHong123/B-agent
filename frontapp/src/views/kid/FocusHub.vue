@@ -1,19 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store } from '../../store'
 import { getDailyPlan } from '../../api'
 import { CONFIG } from '../../data/config'
-import { bestSchulteTimeSec, schulteTrend } from '../../logic'
+import { bestSchulteTimeSec, schulteTrend, isMember } from '../../logic'
 import { speak } from '../../voice'
 import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 import KidNav from '../../components/KidNav.vue'
+import UnlockGate from '../../components/UnlockGate.vue'
 
 const route = useRoute()
 const router = useRouter()
 const plan = computed(() => getDailyPlan())
 const gameName: Record<string, string> = { schulte: '舒尔特方格', spotdiff: '找不同', tracking: '视觉追踪' }
+const member = computed(() => isMember())
+
+const gate = ref(false)
+function openGate() {
+  gate.value = true
+  track(EV.paywallView, { reason: 'daily', surface: 'focus_hub' })
+}
+// 免费额度：每日 1 次专注训练（含热身；PRD §6.3）
+function trainQuotaLeft(): boolean {
+  return member.value || store.daily.trainsDone < CONFIG.freeTier.trainsPerDay
+}
 
 const used = (g: string) => store.daily.trainCount[g] || 0
 const capOf = (g: string) => (CONFIG.caps as Record<string, number>)[g] || 3
@@ -25,14 +37,17 @@ const schulteCapped = computed(() => used('schulte') >= capOf('schulte'))
 const visualCapped = computed(() => used('spotdiff') >= capOf('spotdiff') && used('tracking') >= capOf('tracking'))
 
 function goWarmup() {
+  if (!trainQuotaLeft()) { openGate(); return }
   const g = plan.value.game
   router.push(g === 'schulte' ? '/kid/schulte?task=warmup' : `/kid/visual?task=warmup&tab=${g}`)
 }
 function goSchulte() {
+  if (!trainQuotaLeft()) { openGate(); return }
   if (schulteCapped.value) { speak('今天练够啦，明天继续！'); return }
   router.push('/kid/schulte')
 }
 function goVisual() {
+  if (!trainQuotaLeft()) { openGate(); return }
   if (visualCapped.value) { speak('今天练够啦，明天继续！'); return }
   router.push('/kid/visual')
 }
@@ -59,6 +74,11 @@ onMounted(() => {
       </div>
       <button v-if="!plan.warmupDone" class="btn btn-teal btn-big" @click="goWarmup">开始热身（约 3 分钟）</button>
       <div v-else class="done-tag" style="text-align: center; font-size: 15px;">热身完成，去地图开始今天的学习吧！</div>
+    </div>
+
+    <div v-if="!member" class="member-banner card">
+      <span>👑 会员可解锁：训练不限量 · 6×6 挑战 · 高阶追踪路径</span>
+      <button class="link-btn" @click="openGate">了解详情</button>
     </div>
 
     <div class="section-title">🕹️ 自由训练</div>
@@ -116,6 +136,7 @@ onMounted(() => {
       </template>
     </div>
 
+    <UnlockGate :show="gate" reason="daily" @close="gate = false" />
     <KidNav active="focus" />
   </div>
 </template>

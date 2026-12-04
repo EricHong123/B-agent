@@ -5,7 +5,7 @@ import { store, uid, nowIso, toast } from '../../store'
 import { submitTrainingResult, getDailyPlan } from '../../api'
 import { CONFIG } from '../../data/config'
 import { sfx, speak } from '../../voice'
-import { bestSchulteTimeSec } from '../../logic'
+import { bestSchulteTimeSec, isMember } from '../../logic'
 import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
 
@@ -40,15 +40,26 @@ const choices = computed(() => {
   ]
   if (band === '7-8' || (a && a.done)) list.push({ size: 4, mode: 'pattern', label: '4×4 图案' })
   if (a && a.done && a.startSize >= 5) list.push({ size: 5, mode: a.startMode as 'pattern' | 'number', label: `5×5 ${a.startMode === 'number' ? '数字' : '图案'}` })
-  const b5 = bestSchulteTimeSec(5)
-  if (store.controls.autoUpgrade && b5 != null && b5 < 45 && band === '7-8') list.push({ size: 6, mode: 'number', label: '6×6 挑战' })
+  // 6×6 挑战 = 会员高级变体（PRD §6.3 权益）；免费用户最高 5×5
+  if (isMember()) list.push({ size: 6, mode: 'number', label: '6×6 挑战 👑' })
   return list
 })
 
+const capReason = ref<'cap' | 'free'>('cap')
+
 function checkCap(): boolean {
   if (task !== 'free') return true
+  // 免费额度：每日 1 次专注训练（含热身；PRD §6.3）
+  if (!isMember() && store.daily.trainsDone >= CONFIG.freeTier.trainsPerDay) {
+    phase.value = 'capped'
+    capReason.value = 'free'
+    track(EV.trainCapHit, { game: 'schulte', reason: 'free_quota' })
+    speak('免费体验每天可以练 1 次哦，开通会员不限量！')
+    return false
+  }
   if ((store.daily.trainCount['schulte'] || 0) >= CONFIG.caps.schulte) {
     phase.value = 'capped'
+    capReason.value = 'cap'
     track(EV.trainCapHit, { game: 'schulte' })
     speak('今天练够啦，明天继续！')
     return false
@@ -179,10 +190,11 @@ onMounted(() => {
       ((route.query.mode as string) || a?.startMode || 'pattern') as 'pattern' | 'number'
     )
   } else {
-    phase.value = 'ready'
     picked.value = 0
-    if ((store.daily.trainCount['schulte'] || 0) >= CONFIG.caps.schulte) phase.value = 'capped'
-    speak('按从小到大的顺序，点一点')
+    if (checkCap()) {
+      phase.value = 'ready'
+      speak('按从小到大的顺序，点一点')
+    }
   }
 })
 onUnmounted(() => {
@@ -215,11 +227,14 @@ onUnmounted(() => {
       <button class="btn btn-primary btn-big" @click="startWith(choices[picked].size, choices[picked].mode)">开始挑战 🚀</button>
     </div>
 
-    <!-- 每日上限 -->
+    <!-- 每日上限 / 免费额度 -->
     <div v-else-if="phase === 'capped'" class="capped">
-      <div class="big">🌈</div>
-      <h2>今天练够啦！</h2>
-      <p class="hint-text">专注力训练贵在坚持，每天上限 {{ CONFIG.caps.schulte }} 盘效果最好。去别的地方玩玩吧～</p>
+      <div class="big">{{ capReason === 'free' ? '👑' : '🌈' }}</div>
+      <h2>{{ capReason === 'free' ? '今天的免费训练用完啦' : '今天练够啦！' }}</h2>
+      <p class="hint-text">
+        <template v-if="capReason === 'free'">免费体验每天可练 1 次专注训练。开通会员不限量，还有 6×6 挑战哦！</template>
+        <template v-else>专注力训练贵在坚持，每天上限 {{ CONFIG.caps.schulte }} 盘效果最好。去别的地方玩玩吧～</template>
+      </p>
       <button class="btn btn-primary" style="margin-top: 14px;" @click="backHub">返回训练馆</button>
     </div>
 

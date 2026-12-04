@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
 import { CONFIG } from '../../data/config'
@@ -9,6 +9,8 @@ import { track, EV } from '../../track'
 const router = useRouter()
 const showPay = ref<any>(null)
 const showCancel = ref(false)
+const agreed = ref(false)
+const showAgreement = ref(false)
 
 const plans = [
   { id: 'monthly', name: '月卡', days: 30, price: CONFIG.prices.monthly, sub: '先试一个月' },
@@ -24,6 +26,12 @@ const PLAN_SKU: Record<string, string> = {
 }
 
 const isMember = computed(() => !!store.membership && new Date(store.membership.expiresAt).getTime() > Date.now())
+const isExpired = computed(() => !!store.membership && !isMember.value)
+
+onMounted(() => {
+  // PRD P06 埋点：定价页曝光（无 PII）
+  track(EV.pricingView, { member: isMember.value })
+})
 
 function grantMembership(plan: any, statusText: string) {
   const expires = new Date()
@@ -35,12 +43,13 @@ function grantMembership(plan: any, statusText: string) {
 
 function buy(plan: any) {
   showPay.value = plan
+  agreed.value = false // 每次打开支付弹窗需重新确认协议
   track(EV.subscribeClick, { plan: plan.id, price: plan.price })
 }
 
 async function confirmPay() {
   const plan = showPay.value
-  if (!plan) return
+  if (!plan || !agreed.value) return
 
   if (isNative) {
     // 原生通道：Google Play Billing。
@@ -94,16 +103,20 @@ function cancelRenew() {
         自动续费{{ store.membership!.autoRenew ? '已开启' : '已关闭' }}
         <button v-if="store.membership!.autoRenew" class="link-btn" style="margin-left: 8px;" @click="showCancel = true">取消自动续费</button>
       </template>
+      <template v-else-if="isExpired">
+        ⏰ 会员已于 {{ store.membership!.expiresAt.slice(0, 10) }} 到期 · 续费即恢复全部内容
+      </template>
       <template v-else>
-        免费体验中 · U1 全部 6 课 + 每日专注训练免费；开通会员解锁全部内容
+        免费体验中 · U1 全部 6 课 + 每日 1 课 1 练；开通会员解锁 U2/U3 全部内容包与不限量训练
       </template>
     </div>
 
     <div class="p-card">
       <h3>会员权益</h3>
       <ul class="sugg-list">
-        <li>全部内容包（U1 数感与运算 + M2 上线的 U2/U3）</li>
-        <li>高级专注训练变体（6×6 挑战、追踪高阶路径）</li>
+        <li>全部内容包：U1 数感与运算 + U2 图形与空间 + U3 逻辑与推理（18 课）</li>
+        <li>课程与专注训练不限量（免费每天各 1 次）</li>
+        <li>高级专注训练变体：6×6 舒尔特挑战、高阶视觉追踪路径</li>
         <li>学习报告历史保存 12 个月</li>
         <li>多孩档案（P1 功能上线后）</li>
       </ul>
@@ -134,15 +147,47 @@ function cancelRenew() {
       </div>
     </div>
 
+    <!-- 退款与客服（未成年人误充值专线为合规要求，调研 §2.2） -->
+    <div class="p-card">
+      <h3>退款与客服</h3>
+      <ul class="sugg-list">
+        <li>购买后 7 天内且会员权益未使用，可申请全额退款</li>
+        <li>未成年人未经监护人同意的付费，经核实后专项退款</li>
+        <li>客服邮箱：support@lezhi.example（占位，上线前替换）· 工作日 9:00–21:00</li>
+        <li>开发票：正式版由原生壳「账单」能力承接（PRD §2.3 桥接表）</li>
+      </ul>
+    </div>
+
+    <!-- 自动续费协议（摘要版，正式版为全文页） -->
+    <div v-if="showAgreement" class="modal-mask" @click.self="showAgreement = false">
+      <div class="modal-card">
+        <h3>自动续费协议（摘要）</h3>
+        <ul class="sugg-list">
+          <li>续费周期与价格：以所选套餐页显示为准（月卡 ¥{{ CONFIG.prices.monthly }} / 季卡 ¥{{ CONFIG.prices.quarterly }} / 年卡 ¥{{ CONFIG.prices.yearly }}）</li>
+          <li>扣费时间：到期前 24 小时内通过支付渠道自动扣费</li>
+          <li>提醒：到期前 5 日与 1 日推送提醒（可在系统设置关闭推送）</li>
+          <li>取消：本页「取消自动续费」≤3 步完成，取消后权益保留至到期日</li>
+          <li>会员为虚拟商品，退款规则见「退款与客服」</li>
+        </ul>
+        <button class="btn btn-big btn-primary" style="margin-top: 10px;" @click="showAgreement = false">我已知悉</button>
+      </div>
+    </div>
+
     <!-- 支付确认（模拟） -->
     <div v-if="showPay" class="modal-mask" @click.self="showPay = null">
       <div class="modal-card" style="text-align: center;">
         <h3>确认开通「{{ showPay.name }}」？</h3>
         <p class="hint-text">价格 ¥{{ showPay.price }} / {{ showPay.days }} 天 · 到期自动续费（可随时取消）</p>
         <div class="note-card" style="text-align: left;">原型环境：点击确认即模拟支付成功，不产生真实扣款。正式实现接入 iOS IAP / 安卓渠道支付，仅在家长账号内操作。</div>
+        <label class="agree-row">
+          <input v-model="agreed" type="checkbox" />
+          <span>我已阅读并同意
+            <button type="button" class="link-btn" @click.stop="showAgreement = true">《自动续费协议》</button>
+            与《会员服务协议》；知晓到期前 5 日 / 1 日提醒、可随时取消</span>
+        </label>
         <div style="display: flex; gap: 10px; margin-top: 12px;">
           <button class="btn btn-ghost" style="flex: 1;" @click="showPay = null">再想想</button>
-          <button class="btn btn-primary" style="flex: 1;" @click="confirmPay">确认支付（模拟）</button>
+          <button class="btn btn-primary" style="flex: 1;" :disabled="!agreed" @click="confirmPay">确认支付（模拟）</button>
         </div>
       </div>
     </div>

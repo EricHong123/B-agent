@@ -8,16 +8,24 @@ export function recommendGame(): string {
   return Math.abs(dayIndex()) % 2 === 0 ? 'schulte' : 'spotdiff'
 }
 
+/** 会员有效性（PRD §6.3）：membership 存在且未过期。U2/U3 内容、不限量、高级变体都以此 gating */
+export function isMember(): boolean {
+  const m = store.membership
+  return !!m && new Date(m.expiresAt).getTime() > Date.now()
+}
+
 export interface LessonNode { id: string; unit: number; idx: number; title: string; kp: string; locked: boolean; stars: number }
 
-// 解锁规则（PRD C02 规则1）：单元内顺序解锁（前一课 ≥1 星），单元间不强制；MVP 仅 U1 开放
+// 解锁规则（PRD C02 规则1 + §6.3 商业化）：
+// - 单元门禁：U2/U3 = 会员专属（单元级，由 Map/路由守卫处理，这里只管单元内进度锁）
+// - 单元内顺序解锁：前一课 ≥1 星
 export function lessonNodes(): LessonNode[] {
   const nodes: LessonNode[] = []
   for (const l of LESSONS) {
     const rec = store.lessonRecords[l.id]
     const stars = rec ? rec.stars : 0
-    let locked = l.unit > 1
-    if (!locked && l.idx > 1) {
+    let locked = false
+    if (l.idx > 1) {
       const prev = LESSONS.find((x) => x.unit === l.unit && x.idx === l.idx - 1)
       if (prev) locked = (store.lessonRecords[prev.id]?.stars ?? 0) < 1
     }
@@ -27,7 +35,8 @@ export function lessonNodes(): LessonNode[] {
 }
 
 export function nextLessonId(): string {
-  const nodes = lessonNodes().filter((n) => n.unit === 1)
+  // 免费用户只在 U1 内推荐；会员解锁后按单元顺序推进（U1 完成 → U2 → U3）
+  const nodes = lessonNodes().filter((n) => n.unit === 1 || isMember())
   const next = nodes.find((n) => !n.locked && (store.lessonRecords[n.id]?.stars ?? 0) === 0)
   return next ? next.id : nodes[nodes.length - 1].id
 }
@@ -177,15 +186,19 @@ export function buildReport(weekOffset = 0): WeekStats {
     if (inRange(store.lessonRecords[id].completedAt)) starsTotal += store.lessonRecords[id].stars
   }
 
-  const u1 = LESSONS.filter((l) => l.unit === 1)
-  const starSum = u1.reduce((s, l) => s + (store.lessonRecords[l.id]?.stars ?? 0), 0)
+  const member = isMember()
   const unitMastery = [
-    { unit: 1, title: '数感与运算', pct: Math.round((starSum / (u1.length * 3)) * 100), open: true },
-    { unit: 2, title: '图形与空间', pct: 0, open: false },
-    { unit: 3, title: '逻辑与推理', pct: 0, open: false }
-  ]
-  const weakKps = u1
-    .filter((l) => (store.lessonRecords[l.id]?.stars ?? 0) > 0 && (store.lessonRecords[l.id]?.accuracy ?? 1) < 0.8)
+    { unit: 1, title: '数感与运算' },
+    { unit: 2, title: '图形与空间' },
+    { unit: 3, title: '逻辑与推理' }
+  ].map((u) => {
+    const open = u.unit === 1 || member
+    const ls = LESSONS.filter((l) => l.unit === u.unit)
+    const starSum = open ? ls.reduce((s, l) => s + (store.lessonRecords[l.id]?.stars ?? 0), 0) : 0
+    return { unit: u.unit, title: u.title, pct: open ? Math.round((starSum / (ls.length * 3)) * 100) : 0, open }
+  })
+  const weakKps = LESSONS
+    .filter((l) => (l.unit === 1 || member) && (store.lessonRecords[l.id]?.stars ?? 0) > 0 && (store.lessonRecords[l.id]?.accuracy ?? 1) < 0.8)
     .map((l) => l.kp)
 
   const trains = store.training.filter((t) => t.done && inRange(t.ts))

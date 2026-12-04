@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
 import { submitTrainingResult } from '../../api'
 import { CONFIG } from '../../data/config'
 import { SKIN_THEME } from '../../data/shop'
 import { sfx, speak } from '../../voice'
+import { isMember } from '../../logic'
 import { track, EV } from '../../track'
 import KidTopBar from '../../components/KidTopBar.vue'
+import UnlockGate from '../../components/UnlockGate.vue'
+
+const gate = ref<'' | 'daily' | 'member'>('')
+const member = computed(() => isMember())
+// 免费额度：每日 1 次专注训练（含热身；PRD §6.3）
+const freeQuotaHit = () => task === 'free' && !isMember() && store.daily.trainsDone >= CONFIG.freeTier.trainsPerDay
 
 const route = useRoute()
 const router = useRouter()
@@ -87,6 +94,11 @@ function genScene() {
 }
 
 function startSpot() {
+  if (freeQuotaHit()) {
+    gate.value = 'daily'
+    track(EV.paywallView, { reason: 'daily', surface: 'visual_spotdiff' })
+    return
+  }
   if (task === 'free' && sdCapped()) {
     track(EV.trainCapHit, { game: 'spotdiff' })
     toast('今天练够啦，明天再来！')
@@ -149,6 +161,18 @@ async function finishSpot(done: boolean) {
 
 // ================= 视觉追踪 =================
 const TR_DURATION = 20
+// 高阶路径 = 会员高级变体（PRD §6.3）：更快 + 更小跟随判定半径
+const trHard = ref(false)
+const trMode = () => (trHard.value ? 'lissajous-hard' : 'lissajous')
+function toggleHard() {
+  if (!member.value) {
+    gate.value = 'member'
+    track(EV.paywallView, { reason: 'member', surface: 'visual_tracking_hard' })
+    return
+  }
+  trHard.value = !trHard.value
+  sfx('click')
+}
 const trPhase = ref<'idle' | 'run' | 'result'>('idle')
 const boardRef = ref<HTMLElement | null>(null)
 const trTarget = ref({ x: 50, y: 50 })
@@ -167,12 +191,17 @@ let trInside = false
 const trCapped = () => (store.daily.trainCount['tracking'] || 0) >= CONFIG.caps.tracking
 
 function startTracking() {
+  if (freeQuotaHit()) {
+    gate.value = 'daily'
+    track(EV.paywallView, { reason: 'daily', surface: 'visual_tracking' })
+    return
+  }
   if (task === 'free' && trCapped()) {
     track(EV.trainCapHit, { game: 'tracking' })
     toast('今天练够啦，明天再来！')
     return
   }
-  track(EV.focusGameStart, { game: 'tracking', size: 0, mode: 'lissajous', task })
+  track(EV.focusGameStart, { game: 'tracking', size: 0, mode: trMode(), task })
   trPhase.value = 'run'
   trFollowMs.value = 0
   trLoss.value = 0
@@ -190,14 +219,15 @@ function startTracking() {
 function trLoop(now: number) {
   const dt = now - trLast
   trLast = now
-  const t = (now - trT0) / 1000
+  const tRaw = (now - trT0) / 1000
+  const t = tRaw * (trHard.value ? 1.45 : 1)
   const x = 50 + 32 * Math.sin(t * 0.9 + 0.6) * Math.cos(t * 0.23)
   const y = 50 + 30 * Math.sin(t * 1.3)
   trTarget.value = { x, y }
-  trRemain.value = Math.max(0, TR_DURATION - t)
+  trRemain.value = Math.max(0, TR_DURATION - tRaw)
   if (trPointerPct.value) {
     const dist = Math.hypot(trPointerPct.value.x - x, trPointerPct.value.y - y)
-    if (dist < 15) {
+    if (dist < (trHard.value ? 11 : 15)) {
       trFollowMs.value += dt
       trDevSum.value += dist
       trDevN.value += 1
@@ -210,7 +240,7 @@ function trLoop(now: number) {
     trLoss.value += 1
     trInside = false
   }
-  if (t >= TR_DURATION) { finishTracking(false); return }
+  if (tRaw >= TR_DURATION) { finishTracking(false); return }
   trRAF = requestAnimationFrame(trLoop)
 }
 
@@ -229,13 +259,13 @@ async function finishTracking(giveUp: boolean) {
   const followRate = Math.round((trFollowMs.value / (TR_DURATION * 1000)) * 100)
   const avgDev = trDevN.value ? Math.round((trDevSum.value / trDevN.value) * 10) / 10 : 0
   track(EV.focusGameComplete, {
-    game: 'tracking', size: 0, mode: 'lissajous', task, done: !giveUp,
+    game: 'tracking', size: 0, mode: trMode(), task, done: !giveUp,
     followRate, losses: trLoss.value, avgDev
   })
   trResult.value = { followRate, losses: trLoss.value, avgDev }
   trPhase.value = 'result'
   const res: any = await submitTrainingResult({
-    clientRunId: uid(), game: 'tracking', size: 0, mode: 'lissajous',
+    clientRunId: uid(), game: 'tracking', size: 0, mode: trMode(),
     warmup: task === 'warmup', assessment: task === 'assessment', done: !giveUp, ts: nowIso(),
     metrics: { followRate, losses: trLoss.value, avgDev, timeSec: TR_DURATION }
   })
@@ -332,6 +362,12 @@ onUnmounted(() => {
           用手指（或鼠标）跟着小宠物飞，坚持 {{ TR_DURATION }} 秒别跟丢！
           <template v-if="task === 'free'">今日还可玩 {{ Math.max(0, CONFIG.caps.tracking - (store.daily.trainCount['tracking'] || 0)) }} 局。</template>
         </p>
+        <div class="perk-row">
+          <button class="perk-chip" :class="{ on: trHard, locked: !member }" @click="toggleHard">
+            👑 高阶路径{{ trHard ? ' · 已开启' : '' }}
+          </button>
+          <span class="hint-text">飞得更快、要跟得更紧</span>
+        </div>
         <button class="btn btn-primary btn-big" :disabled="task === 'free' && trCapped()" @click="startTracking">
           {{ task === 'free' && trCapped() ? '今天练够啦' : '开始追踪' }}
         </button>
@@ -366,5 +402,7 @@ onUnmounted(() => {
         </div>
       </template>
     </template>
+
+    <UnlockGate :show="!!gate" :reason="gate || 'daily'" @close="gate = ''" />
   </div>
 </template>

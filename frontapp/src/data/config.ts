@@ -13,6 +13,8 @@ export const CONFIG = {
   minLessonSec: 30,
   coins: { lessonByStars: [0, 5, 8, 12], trainFirstOfDay: 3, badge: 10, warmupBonus: 1.2 },
   caps: { schulte: 6, spotdiff: 3, tracking: 3 },
+  // 免费体验额度（PRD §6.3 权益：免费 = U1 全单元 + 每日 1 课 1 练；会员不限量）
+  freeTier: { lessonsPerDay: 1, trainsPerDay: 1 },
   prices: { monthly: 45, quarterly: 128, yearly: 398 },
   demoPin: '1234',
   demoSmsCode: '123456',

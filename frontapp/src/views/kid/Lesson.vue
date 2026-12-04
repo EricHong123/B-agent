@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { LESSONS } from '../../data/lessons'
 import { store, uid, nowIso, toast } from '../../store'
 import { submitLessonResult } from '../../api'
+import { isMember } from '../../logic'
+import { CONFIG } from '../../data/config'
 import { speak, sfx } from '../../voice'
 import { track, EV } from '../../track'
 import QuestionCard from '../../components/QuestionCard.vue'
@@ -42,8 +44,21 @@ const currentQ = computed(() => {
 })
 
 onMounted(() => {
+  // 商业化门禁兜底（Map 已拦，这里防直连 URL / 刷新绕过）：
+  // ① U2/U3 会员专属；② 免费用户每日 1 课额度（PRD §6.3）
+  const l = lesson.value
+  if (l.unit > 1 && !isMember()) {
+    toast('这是会员专属内容～请爸爸妈妈开通哦')
+    router.replace('/kid/map')
+    return
+  }
+  if (!isMember() && store.daily.lessonsDone >= CONFIG.freeTier.lessonsPerDay) {
+    toast('今天的免费课程用完啦～开通会员随便学')
+    router.replace('/kid/map')
+    return
+  }
   speak(`我们一起来学：${lesson.value.title}`)
-  track(EV.lessonStart, { lessonId: lesson.value.id, unit: lesson.value.unit })
+  track(EV.lessonStart, { lessonId: l.id, unit: l.unit })
 })
 
 function storyNext() {
