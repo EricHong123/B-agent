@@ -48,9 +48,10 @@ const avatarEmoji = computed(() => {
     <div v-if="isKid" class="kt-avatar">{{ avatarEmoji }}</div>
     <div v-else class="ah-badge" aria-hidden="true">🛡️</div>
     <div class="ah-title" :class="{ 'ah-title--parent': !isKid }">{{ headTitle }}</div>
-    <div v-if="isKid" class="kt-right">
-      <div class="pill coin">🪙 {{ store.coins }}</div>
-      <div class="pill time" :class="{ warn: sessionMin <= 3 || dayMin <= 3 }" :title="`本段剩余 ${sessionMin} 分钟 · 今日剩余 ${dayMin} 分钟`">⏳{{ sessionMin }}′</div>
+    <div v-if="isKid" class="kt-metrics" :class="{ warn: sessionMin <= 3 || dayMin <= 3 }" :title="`本段剩余 ${sessionMin} 分钟 · 今日剩余 ${dayMin} 分钟`">
+      <span class="kt-metric coin">🪙 {{ store.coins }}</span>
+      <span class="kt-sep" aria-hidden="true"></span>
+      <span class="kt-metric time">⏳{{ sessionMin }}′</span>
     </div>
   </div>
 </template>

@@ -53,7 +53,7 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Hiragino Sans GB', 'Microsoft YaHei', 'YouYuan', system-ui, -apple-system, sans-serif;
+  font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Hiragino Sans GB', 'Microsoft YaHei', 'YouYuan', system-ui, -apple-system, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
   color: var(--ink);
   /* v4：外层收敛为干净浅色底（对标同类儿童教育 App 的「轻底白卡」），去掉云层装饰降噪 */
   background: linear-gradient(180deg, #e9f2fa 0%, #f2f6fa 26%, #f7f5f0 60%, #f6f2ea 100%);
@@ -148,7 +148,7 @@ body {
    角色区分只靠标题字色（暖棕=儿童 / 藏蓝=家长）与锚点内容（孩子头像 / 🛡️）。 */
 .app-head {
   position: sticky; top: 0; z-index: 60;
-  display: flex; align-items: center; gap: 10px;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 10px;
   min-height: 62px; padding: 8px 4px;
   /* v4：白底 + 毛玻璃 + 发丝线（同类 App 通用顶栏形态），不再依赖与画布底色对齐 */
   background: rgba(255, 255, 255, 0.94);
@@ -156,9 +156,9 @@ body {
   border-bottom: 1px solid #f1eadf;
 }
 .ah-back {
-  width: 38px; height: 38px; border-radius: 50%; flex: none;
+  width: 34px; height: 34px; border-radius: 50%; flex: none;
   border: 2px solid var(--line); background: #fff; color: var(--ink);
-  font-size: 20px; line-height: 1; cursor: pointer; font-family: inherit;
+  font-size: 18px; line-height: 1; cursor: pointer; font-family: inherit;
   display: inline-flex; align-items: center; justify-content: center;
   box-shadow: 0 2px 8px rgba(63, 47, 40, 0.08);
   transition: transform 0.09s var(--ease-spring), border-color 0.15s;
@@ -172,16 +172,30 @@ body {
   font-size: 17px; box-shadow: 0 2px 8px rgba(63, 47, 40, 0.06);
 }
 .ah-title {
-  flex: 1; min-width: 0; font-weight: 900; font-size: 17px; letter-spacing: 0.5px;
+  flex: 1; min-width: 0; font-weight: 800; font-size: 16px; letter-spacing: 0.5px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ah-title--parent { color: var(--p-ink); }
 .kt-avatar {
-  width: 44px; height: 44px; border-radius: 50%; background: #fff;
-  border: 3px solid var(--star); display: flex; align-items: center; justify-content: center;
-  font-size: 24px; flex: none; box-shadow: 0 4px 12px rgba(63, 47, 40, 0.12);
+  width: 40px; height: 40px; border-radius: 50%; background: #fff;
+  border: 2px solid var(--star); display: flex; align-items: center; justify-content: center;
+  font-size: 21px; flex: none; box-shadow: 0 3px 10px rgba(63, 47, 40, 0.1);
 }
-.kt-right { display: flex; gap: 6px; flex: none; }
+/* v4.1 胶囊整合：乐智币/剩余时长收进同一枚胶囊（竖线分隔），
+   替代两枚浮动药丸——顶栏更轻、窄屏更不易拥挤；warn 态只染时长段 */
+.kt-metrics {
+  display: inline-flex; align-items: center; flex: none;
+  background: #fff; border: 1.5px solid var(--line); border-radius: 999px;
+  padding: 5px 4px; box-shadow: 0 2px 8px rgba(63, 47, 40, 0.06);
+}
+.kt-metric {
+  padding: 0 9px; font-size: 12.5px; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 3px; color: var(--ink);
+}
+.kt-metric.coin { color: #b07d1a; }
+.kt-sep { width: 1px; height: 14px; background: var(--line); flex: none; }
+.kt-metrics.warn .kt-metric.time { color: #e05555; }
 
 /* 悬浮 Dock 导航（现代 App 感，桌面/移动一致对齐内容列） */
 .kid-nav {
