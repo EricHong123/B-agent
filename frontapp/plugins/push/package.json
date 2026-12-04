@@ -1,0 +1,10 @@
+{
+  "name": "@lezhi/push",
+  "version": "0.1.0",
+  "description": "乐智乐学原生壳硬能力插件：FCM 推送（家长端周报完成、学习提醒、自动续费到期提醒）。未配置 google-services.json 时优雅降级为不可用。儿童端不收营销推送（合规）。",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}

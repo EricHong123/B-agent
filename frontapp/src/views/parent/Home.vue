@@ -1,9 +1,31 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { store, todayStr } from '../../store'
+import { store, todayStr, toast } from '../../store'
 import { guard } from '../../guard'
 import { buildReport } from '../../logic'
+import { isNative, pushEnable, pushDisable, demoNotify } from '../../native/bridge'
+
+async function togglePush(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  if (input.checked) {
+    const r = await pushEnable()
+    if (!r.granted) {
+      toast(r.available ? '未授予通知权限' : '当前环境无推送通道（原型）')
+      input.checked = false
+      return
+    }
+    store.settings.pushEnabled = true
+    store.pushToken = r.token || ''
+    toast('推送已开启')
+    if (!isNative) demoNotify('乐智乐学', '演示：周报已生成，快去家长专区查看吧')
+  } else {
+    store.settings.pushEnabled = false
+    store.pushToken = ''
+    await pushDisable()
+    toast('推送已关闭')
+  }
+}
 
 const router = useRouter()
 const report = computed(() => buildReport(0))
@@ -53,6 +75,18 @@ const entries = [
       <template v-else>
         免费体验中 · 完整体验 U1 全部 6 课 + 每日专注训练（会员权益见「订阅与账单」）
       </template>
+    </div>
+
+    <div class="p-card">
+      <h3>🔔 学习提醒与报告推送</h3>
+      <div class="set-row">
+        <span>周报完成 / 学习日提醒</span>
+        <label class="switch"><input type="checkbox" :checked="!!store.settings.pushEnabled" @change="togglePush"><span class="sw-track"></span></label>
+      </div>
+      <div v-if="store.pushToken" class="hint-text">
+        推送通道就绪（{{ isNative ? 'FCM' : '浏览器演示通道' }}）：{{ store.pushToken.slice(0, 14) }}…
+      </div>
+      <div class="hint-text">合规：推送仅面向家长（周报/学习提醒/订阅到期提醒），儿童端不发送任何营销推送（PRD §8.3）。</div>
     </div>
 
     <div class="p-card">

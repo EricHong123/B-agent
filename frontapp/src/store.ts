@@ -66,7 +66,8 @@ export interface AppState {
   owned: string[]
   equipped: Record<string, string>
   controls: Controls
-  settings: { sfx: boolean; voice: boolean; music: boolean }
+  settings: { sfx: boolean; voice: boolean; music: boolean; pushEnabled: boolean }
+  pushToken: string
   assessment: { done: boolean; startSize: number; startMode: string; metrics: Record<string, number>; doneAt: string } | null
   daily: DailyState
   history: { date: string; usedSec: number; lessons: number; trains: number }[]
@@ -115,7 +116,8 @@ export function defaultState(): AppState {
     owned: [],
     equipped: {},
     controls: defaultControls(),
-    settings: { sfx: true, voice: true, music: false },
+    settings: { sfx: true, voice: true, music: false, pushEnabled: false },
+    pushToken: '',
     assessment: null,
     daily: defaultDaily(),
     history: [],

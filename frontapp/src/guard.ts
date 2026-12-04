@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { store, ensureDailyRoll } from './store'
+import { isNative, syncControls as syncNativeControls, nativeEndSession, nativeResetToday } from './native/bridge'
 
 // 模拟「原生壳」的时长管控（PRD §3.1）：
 // 生产实现应由原生层保障（Unity 崩溃/被杀仍计费拦截）；原型用全局 interval 模拟。
@@ -68,11 +69,14 @@ function tick(): void {
 export function startGuard(): void {
   if (started) return
   started = true
+  // 原生壳：把管控参数下发到原生插件（P05 实时下发；原生侧独立计量与硬拦截）
+  if (isNative) syncNativeControls(store.controls)
   timer = window.setInterval(tick, 1000)
   document.addEventListener('visibilitychange', tick)
 }
 
 export function endSession(): void {
+  if (isNative) nativeEndSession()
   guard.sessionSec = 0
   eyeSec = 0
   store.daily.sessions += 1
@@ -86,6 +90,7 @@ export function dismissEyeCare(): void {
 }
 
 export function demoResetToday(): void {
+  if (isNative) nativeResetToday()
   store.daily.usedSec = 0
   guard.sessionSec = 0
   eyeSec = 0

@@ -43,6 +43,27 @@ iOS：`npx cap add ios`（需 macOS + Xcode）后同流程。
 
 正式版按 PRD §2.3 桥接表补齐原生硬能力：时长/宵禁强制拦截、IAP 支付、推送、实名 SDK。
 
+## 原生壳硬能力（`plugins/` 本地插件，PRD §2.3 桥接表）
+
+三块硬能力实现为 Capacitor 本地插件（Android 原生 + H5 桥接 + 浏览器降级三件套）：
+
+| 插件 | 能力 | Android 原生实现 | 浏览器降级 |
+| --- | --- | --- | --- |
+| `@lezhi/usage-guard` | 单次/日累计/宵禁强制拦截 | Activity 生命周期内计量（WebView 崩溃/被杀不丢时长）；宵禁或日上限达限拉起原生 `BlockingActivity` 全屏拦截，无绕过入口 | no-op（H5 `guard.ts` 承担展示层计时） |
+| `@lezhi/iap` | Google Play 应用内购买 | Play Billing 6.2.1：商品查询/购买流/自动 acknowledge/pending 处理 | 模拟支付（原 Subscription 流程） |
+| `@lezhi/push` | FCM 推送 | firebase-messaging：系统通知 + WebView 事件转发 + token 刷新事件 | Notification API 演示通道 |
+
+**JS 桥接层**：`src/native/bridge.ts` 统一封装（原生走插件、浏览器自动降级）。集成点：
+`guard.ts`（启动下发参数/休息结束重置）、P05 管控变更实时下发原生、P06 原生支付流、P03 推送开关卡片。
+时段语义：`curfewStart/End` 为**允许学习时段**（默认 07:00–21:00），时段之外原生拦截。
+
+**上线前生产化 TODO**：
+1. **IAP 服务端验签**：`purchaseToken` 上报后端 → Google RTDN/采购验证 → 服务端发放会员（`plugins/iap` 类头 TODO；原型为客户端直接开通）；
+2. **启用 FCM**：Firebase 控制台配置项目 → `google-services.json` 放入 `android/app/` → 在 `android/app/build.gradle` 应用 google-services 插件（插件库已内置依赖，未配置时优雅降级为不可用）；
+3. **Play Console**：创建 SKU `lezhi_member_month / lezhi_member_quarter / lezhi_member_year`（订阅）与装扮商品（如卖断）；
+4. **签名与混淆**：release keystore + R8 keep 规则（Billing/FCM）；
+5. 拦截增强（可选）：`BlockingActivity` 当前在恢复前台/切前后台时判定，深度防绕过可评估 watchdog。
+
 ### 图标
 
 | 用途 | 命令 | 源图 |

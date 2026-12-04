@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
 import { CONFIG } from '../../data/config'
+import { isNative, iapAvailable, iapProducts, iapPurchase } from '../../native/bridge'
 
 const router = useRouter()
 const showPay = ref<any>(null)
@@ -14,19 +15,53 @@ const plans = [
   { id: 'yearly', name: '年卡', days: 365, price: CONFIG.prices.yearly, sub: '最划算' }
 ]
 
+// Play Console SKU（与 plugins/iap/LezhiIapPlugin.java 类头注释一致）
+const PLAN_SKU: Record<string, string> = {
+  monthly: 'lezhi_member_month',
+  quarterly: 'lezhi_member_quarter',
+  yearly: 'lezhi_member_year'
+}
+
 const isMember = computed(() => !!store.membership && new Date(store.membership.expiresAt).getTime() > Date.now())
+
+function grantMembership(plan: any, statusText: string) {
+  const expires = new Date()
+  expires.setDate(expires.getDate() + plan.days)
+  store.membership = { plan: plan.id, expiresAt: expires.toISOString(), autoRenew: true }
+  store.orders.unshift({ id: uid(), plan: plan.name, amount: plan.price, ts: nowIso(), status: statusText })
+  showPay.value = null
+}
 
 function buy(plan: any) { showPay.value = plan }
 
 async function confirmPay() {
   const plan = showPay.value
   if (!plan) return
-  await new Promise((r) => setTimeout(r, 600)) // 模拟支付
-  const expires = new Date()
-  expires.setDate(expires.getDate() + plan.days)
-  store.membership = { plan: plan.id, expiresAt: expires.toISOString(), autoRenew: true }
-  store.orders.unshift({ id: uid(), plan: plan.name, amount: plan.price, ts: nowIso(), status: '支付成功（模拟）' })
-  showPay.value = null
+
+  if (isNative) {
+    // 原生通道：Google Play Billing。
+    // ⚠️ 生产环境须由服务端验证 purchaseToken 后再发放权益（plugins/iap 类头 TODO），
+    // 原型阶段直接在客户端开通以便演示闭环。
+    toast('正在连接 Google Play 计费…')
+    await iapProducts([PLAN_SKU[plan.id]])
+    const res = await iapPurchase(PLAN_SKU[plan.id])
+    if (res.status === 'purchased') {
+      grantMembership(plan, 'Play 购买成功（待服务端验签）')
+      toast('会员已开通（正式版将改为服务端验签后发放）')
+    } else if (res.status === 'pending') {
+      grantMembership(plan, '支付处理中（Play）')
+      toast('支付处理中，完成后会员生效')
+    } else if (res.status === 'cancelled') {
+      toast('已取消支付')
+    } else {
+      toast('购买失败：' + (res.message || res.status))
+    }
+    return
+  }
+
+  // 浏览器原型：模拟支付
+  await new Promise((r) => setTimeout(r, 600))
+  grantMembership(plan, '支付成功（模拟）')
   toast('会员已开通（原型模拟支付，不产生真实扣款）')
 }
 

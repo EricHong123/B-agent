@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { store, nowIso } from '../../store'
+import { syncControls } from '../../native/bridge'
 
 const router = useRouter()
 
@@ -10,6 +11,8 @@ function setCtrl(key: string, value: any) {
   ;(store.controls as any)[key] = value
   store.controlLog.push({ ts: nowIso(), key, from, to: value })
   if (store.controlLog.length > 50) store.controlLog.shift()
+  // 实时下发原生壳（PRD P05：变更 5 分钟内生效；原生实现为即时）
+  void syncControls(store.controls)
 }
 
 const sessionOptions = [10, 15, 20, 25]
@@ -58,7 +61,7 @@ function toggleDay(d: number) {
       </div>
       <div class="field">
         <label>
-          休息时段（宵禁）
+          允许学习时段（该时段之外拦截使用）
           <label class="switch" style="display: inline-block; vertical-align: middle; margin-left: 8px;">
             <input type="checkbox" :checked="store.controls.curfewEnabled" @change="setCtrl('curfewEnabled', ($event.target as HTMLInputElement).checked)">
             <span class="sw-track"></span>
