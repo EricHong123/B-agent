@@ -4,6 +4,7 @@ import { router } from './router'
 import { startGuard } from './guard'
 import { store } from './store'
 import { track, EV } from './track'
+import { installMonitor } from './monitor'
 import './styles.css'
 
 startGuard()
@@ -23,4 +24,6 @@ track(EV.appLaunch, {
   cold: !sessionStorage.getItem('lezhi_warm')
 })
 sessionStorage.setItem('lezhi_warm', '1')
-createApp(App).use(router).mount('#app')
+const app = createApp(App).use(router)
+installMonitor(app) // v1.12.0 错误监控（M1 脚手架；Sentry DSN 就位后在 monitor.ts 内切换）
+app.mount('#app')

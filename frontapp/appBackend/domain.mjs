@@ -477,6 +477,30 @@ export function nextLessonAdvice(doc, now = new Date()) {
   return { advice, builtAt: nowIso(now) }
 }
 
+/* ---- v1.12.0 客户端错误监控（M1 Sentry 脚手架）：全局 JS/Promise/Vue 错误上报留痕。
+   PII 红线：白名单裁剪技术字段（kind/message/stack/route/version/where），手机号/姓名/账号标识一律不接收；
+   频控：10 分钟窗口最多 10 条（429）；环形上限 30 条淘汰最旧。 ---- */
+const CLIENT_ERR_WINDOW_MS = 10 * 60 * 1000
+const CLIENT_ERR_MAX = 10
+export function saveClientError(doc, p) {
+  const nowT = Date.now()
+  const keep = (doc.errLogs || []).filter((e) => nowT - Date.parse(e.ts || 0) < CLIENT_ERR_WINDOW_MS)
+  if (keep.length >= CLIENT_ERR_MAX) { doc.errLogs = keep; return { ok: false, reason: 'rate_limited' } }
+  doc.errLogs = keep
+  doc.errLogs.push({
+    ts: nowIso(),
+    kind: String(p.kind || 'js').slice(0, 16),
+    message: String(p.message || '').slice(0, 300),
+    stack: String(p.stack || '').slice(0, 400),
+    route: String(p.route || '').slice(0, 120),
+    version: String(p.version || '').slice(0, 16),
+    where: String(p.where || '').slice(0, 80)
+  })
+  if (doc.errLogs.length > 30) doc.errLogs.splice(0, doc.errLogs.length - 30)
+  saveDb()
+  return { ok: true }
+}
+
 /* ---- v2.1 P2 护栏执行记录：保护性拒绝（时段/上限/防刷）在服务端留痕，家长端「健康学习」页可查。
    无 PII（仅时间戳+类别+课/玩法 id）；每档案上限 50 条；常规产品门禁（免费额度/会员）不属拦截，不留痕。 ---- */
 function logGuard(doc, kind, detail = {}) {

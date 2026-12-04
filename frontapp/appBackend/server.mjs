@@ -230,6 +230,13 @@ route('POST', '/api/auth/profile', (q, res, body, doc) => {
   json(res, r.ok ? 200 : 400, r)
 })
 
+/* ==== 客户端错误监控（v1.12.0 M1 脚手架）：白名单技术字段 + 频控；Sentry DSN 就位前走自建通道 ==== */
+route('POST', '/api/client-errors', (q, res, body, doc) => {
+  const r = D.saveClientError(doc, body || {})
+  if (!r.ok) return json(res, 429, r)
+  json(res, 200, r)
+})
+
 route('POST', '/api/parent/verify-pin', (q, res, body, doc) => {
   const r = D.verifyGuardianPin(doc, body.pin)
   if (r.ok) return json(res, 200, { ok: true })

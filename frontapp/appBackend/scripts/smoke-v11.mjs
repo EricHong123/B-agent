@@ -181,5 +181,21 @@ console.log('== v1.11.0 账号档案（登录恢复）：脱敏存储 + /state �
   ok('无明文证件号形态（正则扫描 state）', !/"[0-9]{17}[0-9Xx]"/.test(JSON.stringify(st)))
 }
 
+console.log('== v1.12.0 客户端错误监控：白名单上报 + 频控 ==')
+{
+  const t = await register(`138${S.slice(1)}9`, '6677')
+  const r1 = await j(`${B}/client-errors`, {
+    method: 'POST', headers: auth(t),
+    body: JSON.stringify({ kind: 'js', message: 'smoke test error', stack: 'Error: x\n  at y', route: '/parent/login', version: '1.12.0', where: 'test' })
+  })
+  ok('错误上报成功（200）', r1.status === 200 && r1.data?.ok === true, JSON.stringify(r1.data))
+  let limited = false
+  for (let i = 0; i < 12; i++) {
+    const r = await j(`${B}/client-errors`, { method: 'POST', headers: auth(t), body: JSON.stringify({ kind: 'js', message: `flood_${i}_${Date.now()}` }) })
+    if (r.status === 429) { limited = true; break }
+  }
+  ok('频控：10 分钟窗口超 10 条 → 429', limited, 'no 429 within 12')
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

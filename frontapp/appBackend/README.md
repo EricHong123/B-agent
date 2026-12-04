@@ -54,6 +54,7 @@ appBackend/
 | POST | `/api/auth/reset-pin` | — | 监护密码找回（验证码校验 → scrypt 哈希重设 PIN；免登录态；一次性码） |
 | POST | `/api/auth/guardian` | ✓ | 设置监护密码（4–6 位，scrypt 加盐哈希；已设置 409） |
 | POST | `/api/auth/profile` | ✓ | **账号档案（v1.11.0 登录恢复）**：监护人脱敏信息（姓+**/证件后4位）+ 儿童昵称/年龄段；白名单裁剪绝不存明文 PII；`/state` 回读，删除请求连带清除 |
+| POST | `/api/client-errors` | ✓ | **客户端错误监控（v1.12.0 M1 脚手架）**：白名单技术字段（kind/message/stack/route/version/where）；频控 10 条/10 分钟（429）；环形 30 条；Sentry DSN 就位前的自建通道 |
 | POST | `/api/parent/verify-pin` | ✓ | 监护密码校验（恒时比较；连错 5 次锁 10 分钟 423；未设置 409 fail-closed） |
 | GET | `/api/state` | ✓ | 全量权威状态（学习记录/会员/管控/乐智币/订单/ redeemedCodes…）；v1.4.0 增 `guardLog` 护栏执行记录（无 PII） |
 | GET | `/api/configs` | ✓ | 远程配置下发（星级阈值/币值/上限/免费额度/价格；Unity 蓝图 §7.3 契约） |

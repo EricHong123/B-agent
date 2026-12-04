@@ -94,10 +94,29 @@ async function submit() {
 function v_hint() {
   return backendOnline() ? '验证码不正确或已过期，请重新获取' : '当前无法连接服务，请稍后重试'
 }
+
+// v1.12.0 注册拆两步：① 手机号验证 → ② 监护人信息（页面更清爽；提交逻辑不变，验证码在最后一步统一校验）
+const step = ref(1)
+function toStep2() {
+  if (!/^1\d{10}$/.test(phone.value)) { toast('请输入正确的 11 位手机号'); return }
+  if (!code.value.trim()) { toast('请输入短信验证码'); return }
+  step.value = 2
+}
+function backStep1() { step.value = 1 }
 </script>
 
 <template>
   <div class="p-wrap">
+    <!-- v1.12.0 两步注册步骤条 -->
+    <div class="step-bar">
+      <div class="step" :class="{ on: step >= 1, done: step > 1 }">
+        <span class="dot">{{ step > 1 ? '✓' : '1' }}</span>手机号验证
+      </div>
+      <div class="step-line" :class="{ on: step >= 2 }"></div>
+      <div class="step" :class="{ on: step >= 2 }"><span class="dot">2</span>监护人信息</div>
+    </div>
+
+    <template v-if="step === 1">
     <div class="p-card">
       <h3>① 手机号验证</h3>
       <div class="hint-text" style="margin-bottom: 8px;">
@@ -117,8 +136,11 @@ function v_hint() {
         </div>
         <div v-if="IS_DEV" class="hint-text">开发环境：验证码见 Toast 提示（沙箱模式）</div>
       </div>
+      <button class="btn btn-primary btn-big" style="margin-top: 6px;" @click="toStep2">下一步：填写监护人信息</button>
     </div>
+    </template>
 
+    <template v-else>
     <div class="p-card">
       <h3>② 监护人实名信息</h3>
       <div class="field">
@@ -163,7 +185,11 @@ function v_hint() {
       <button class="btn btn-primary btn-big" :disabled="busy" style="margin-top: 10px;" @click="submit">
         {{ busy ? '提交中…' : '完成注册，创建儿童档案' }}
       </button>
+      <div style="text-align: center; margin-top: 10px;">
+        <button class="link-btn" @click="backStep1">← 返回上一步（修改手机号/验证码）</button>
+      </div>
     </div>
+    </template>
 
     <div v-if="showAgreement" class="modal-mask" @click.self="showAgreement = ''">
       <div class="modal-card">
@@ -189,3 +215,18 @@ function v_hint() {
     </div>
   </div>
 </template>
+<style scoped>
+/* v1.12.0 两步注册步骤条 */
+.step-bar { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; padding: 0 4px; }
+.step { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #99a; white-space: nowrap; }
+.step .dot {
+  width: 22px; height: 22px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #e6e9f2; color: #99a; font-size: 12px; font-weight: 900;
+}
+.step.on { color: #354; }
+.step.on .dot { background: #ff8a3d; color: #fff; }
+.step.done .dot { background: #2aa876; color: #fff; }
+.step-line { flex: 1; height: 3px; border-radius: 2px; background: #e6e9f2; }
+.step-line.on { background: #ffb35c; }
+</style>
