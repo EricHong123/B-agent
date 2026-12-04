@@ -5,6 +5,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { loadDb, getDb, saveDb, saveNow, getUser, uid, nowIso } from './db.mjs'
 import * as D from './domain.mjs'
+import * as OPS from './ops.mjs' // v1.13.0 运营管理平台
 
 const PORT = Number(process.env.PORT || 8787)
 
@@ -305,12 +306,12 @@ const server = http.createServer(async (req, res) => {
       if (!doc) return
       const params = {}
       r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]) })
-      try { return r.handler(url.searchParams, res, body, doc, params) } catch (e) {
+      try { return r.handler(url.searchParams, res, body, doc, params, req) } catch (e) {
         console.error('[api] error:', req.method, url.pathname, e)
         return json(res, 500, { ok: false, reason: 'internal_error' })
       }
     }
-    try { return r.handler(url.searchParams, res, body, null, {}) } catch (e) {
+    try { return r.handler(url.searchParams, res, body, null, {}, req) } catch (e) {
       console.error('[api] error:', req.method, url.pathname, e)
       return json(res, 500, { ok: false, reason: 'internal_error' })
     }
@@ -319,9 +320,93 @@ const server = http.createServer(async (req, res) => {
 })
 
 loadDb()
+
+/* ==== v1.13.0 运营管理平台 /api/ops/*（独立入口：ops token 鉴权，与用户 App 会话完全分离） ==== */
+
+/** ops 鉴权：Bearer → 管理员 + 能力位；cap 非空时校验角色白名单 */
+function opsAuth(req, res, cap = '') {
+  const h = req.headers.authorization || ''
+  const token = h.startsWith('Bearer ') ? h.slice(7) : ''
+  const me = OPS.opsMe(token)
+  if (!me) { json(res, 401, { ok: false, reason: 'unauthorized' }); return null }
+  if (cap && !OPS.can(me.admin, cap)) { json(res, 403, { ok: false, reason: 'forbidden' }); return null }
+  return me
+}
+
+route('POST', '/api/ops/login', (q, res, body) => {
+  const r = OPS.opsLogin(body?.username, body?.password)
+  if (!r.ok) return json(res, r.reason === 'locked' ? 423 : 401, r)
+  json(res, 200, r)
+}, { needAuth: false })
+
+route('POST', '/api/ops/logout', (q, res, body, doc, params, req) => json(res, 200, OPS.opsLogout(body?.token)), { needAuth: false })
+route('GET', '/api/ops/me', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res)
+  if (me) json(res, 200, { ok: true, admin: me.admin, caps: me.caps })
+}, { needAuth: false })
+route('GET', '/api/ops/overview', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'overview')
+  if (me) json(res, 200, OPS.opsOverview())
+}, { needAuth: false })
+route('GET', '/api/ops/users', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'users')
+  if (me) json(res, 200, OPS.opsListUsers({ q: q.get('q') || '', page: q.get('page'), size: q.get('size') }))
+}, { needAuth: false })
+route('GET', '/api/ops/orders', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'orders')
+  if (me) json(res, 200, OPS.opsListOrders({ status: q.get('status') || '', from: q.get('from') || '', to: q.get('to') || '', page: q.get('page'), size: q.get('size') }))
+}, { needAuth: false })
+route('GET', '/api/ops/revenue', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'revenue')
+  if (me) json(res, 200, OPS.opsRevenue({ range: q.get('range') === 'month' ? 'month' : 'day' }))
+}, { needAuth: false })
+route('GET', '/api/ops/trend', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'reports')
+  if (me) json(res, 200, { trend: OPS.opsTrend({ days: q.get('days') || 30 }) })
+}, { needAuth: false })
+route('GET', '/api/ops/codes', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'codes')
+  if (me) json(res, 200, OPS.opsListCodes({ status: q.get('status') || '', page: q.get('page'), size: q.get('size') }))
+}, { needAuth: false })
+route('POST', '/api/ops/codes/generate', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'codes')
+  if (me) json(res, 200, OPS.opsGenCodes(me.admin, body || {}))
+}, { needAuth: false })
+route('POST', '/api/ops/codes/revoke', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'codes')
+  if (!me) return
+  const r = OPS.opsRevokeCode(me.admin, body?.code)
+  json(res, r.ok ? 200 : 404, r)
+}, { needAuth: false })
+route('GET', '/api/ops/admins', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res)
+  if (me) json(res, 200, OPS.opsListAdmins())
+}, { needAuth: false })
+route('POST', '/api/ops/admins', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res)
+  if (!me) return
+  const r = OPS.opsCreateAdmin(me.admin, body || {})
+  json(res, r.ok ? 200 : r.reason === 'forbidden' ? 403 : 400, r)
+}, { needAuth: false })
+route('POST', '/api/ops/admins/status', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res)
+  if (!me) return
+  const r = OPS.opsSetAdminStatus(me.admin, body?.id, body?.status)
+  json(res, r.ok ? 200 : r.reason === 'forbidden' ? 403 : 400, r)
+}, { needAuth: false })
+route('POST', '/api/ops/change-password', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res)
+  if (!me) return
+  const r = OPS.opsChangePassword(me.admin, body?.oldPassword, body?.newPassword)
+  json(res, r.ok ? 200 : 400, r)
+}, { needAuth: false })
+
+OPS.seedOpsAdmins()
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[appBackend] 乐智乐学后端 API 已启动: http://0.0.0.0:${PORT}`)
   console.log(`[appBackend] 内容源: ${D.LESSONS.length} 课 / ${D.UNITS.length} 单元 / ${D.SKUS.length} SKU · 健康检查 GET /api/healthz`)
+  console.log(`[appBackend] 运营管理平台: /api/ops/*（独立鉴权；管理后台前端 /admin）`)
 })
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

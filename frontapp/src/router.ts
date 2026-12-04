@@ -19,6 +19,21 @@ const routes = [
   { path: '/kid/settings', component: () => import('./views/kid/Settings.vue'), meta: { side: 'kid', title: '⚙️ 设置' } },
   { path: '/parent/signup', component: () => import('./views/parent/Signup.vue'), meta: { side: 'parent', title: '👨‍👩‍👧 注册与监护人同意（P01）', noBack: true } },
   { path: '/parent/login', component: () => import('./views/parent/Login.vue'), meta: { side: 'parent', title: '🔑 家长登录', noBack: true } },
+  // v1.13.0 运营管理平台（独立入口，与用户 App 完全分离；bare 不走 App 顶栏/守卫）
+  { path: '/admin/login', component: () => import('./views/ops/Login.vue'), meta: { side: 'ops', title: '运营管理平台登录', bare: true } },
+  {
+    path: '/admin', component: () => import('./views/ops/Layout.vue'), meta: { side: 'ops', title: '运营管理平台', bare: true },
+    children: [
+      { path: '', redirect: '/admin/dashboard' },
+      { path: 'dashboard', component: () => import('./views/ops/Dashboard.vue') },
+      { path: 'users', component: () => import('./views/ops/Users.vue') },
+      { path: 'orders', component: () => import('./views/ops/Orders.vue') },
+      { path: 'revenue', component: () => import('./views/ops/Revenue.vue') },
+      { path: 'codes', component: () => import('./views/ops/Codes.vue') },
+      { path: 'reports', component: () => import('./views/ops/Reports.vue') },
+      { path: 'admins', component: () => import('./views/ops/Admins.vue') }
+    ]
+  },
   { path: '/parent/profile', component: () => import('./views/parent/Profile.vue'), meta: { side: 'parent', title: '🧒 创建儿童档案（P02）', noBack: true } },
   { path: '/parent/home', component: () => import('./views/parent/Home.vue'), meta: { side: 'parent', title: '👋 家长专区' } },
   { path: '/parent/report', component: () => import('./views/parent/Report.vue'), meta: { side: 'parent', title: '📊 学习报告（P04）' } },

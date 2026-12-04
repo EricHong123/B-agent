@@ -1,6 +1,6 @@
 # appBackend · 乐智乐学后端 API
 
-> 状态：v1.8.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
+> 状态：v1.13.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
 > 定位：**所有流程的服务端权威层**——星级/乐智币/徽章/配额门禁/会员/解锁码/管控/报告全部由服务端裁决；
 > 前端（`frontapp/src`）经 vite 代理 `/api` 调用本服务，后端离线时前端自动降级本地模拟（PRD §6.6 离线兜底）。
 > v1.1.0：内容接口答案剥离 + 逐题判分 run-log 权威结算 + 监护密码找回（PRD §6.9；冒烟 `scripts/smoke-v11.mjs`）。
@@ -8,6 +8,8 @@
 > v1.3.0：专注力报告 2.0——掌握地图/14 天曲线/坚持度/月粒度 + demoMode 正式模式 fail-closed（PRD §6.11；冒烟 `scripts/smoke-v2p3.mjs`）。
 > v1.4.0：健康学习页支撑——guardLog 护栏执行记录（时段+防刷拒绝留痕，无 PII、上限 50 条；PRD §6.12；冒烟 `scripts/smoke-v21p2.mjs`）。
 > v1.8.0：自适应收尾——trainingParams 扩展 spotdiff/tracking 参数化 + `/api/advice` 画像驱动推荐位（PRD §6.16；`smoke-v2p1.mjs` 10→14 项）。
+> v1.13.0：**运营管理平台** `/api/ops/*` 15 端点（独立鉴权/角色白名单/审计/脱敏；PRD §6.21；专项冒烟 `scripts/smoke-ops.mjs` 21 项）。管理后台前端在 `/admin`（与用户 App 分离）。
+> **ops 管理员引导**：沙箱默认 `admin` / `lezhi-ops-2026`（首登强制改密）；正式环境读 `LEZHI_OPS_USER` / `LEZHI_OPS_PASS`，未设置则跳过引导（fail-closed），绝不打日志输出密码。
 
 ## 环境模式（v1.0.0）
 
@@ -75,6 +77,23 @@ appBackend/
 | GET | `/api/report?range=week\|month&offset=N` | ✓ | 家长报告聚合（v1.3.0 周/月粒度，旧 `weekOffset` 兼容；增补 mastery 掌握地图/focusDaily 14 天曲线/focusCompare 两期对比/streak 坚持度；禁功效承诺模板） |
 | POST | `/api/events` | ✓ | 埋点批量接收（无 PII；每档案 1000 条环形） |
 | POST | `/api/outbox` | ✓ | 离线补交（replay 语义：不动当日计数、徽章仍裁决、幂等） |
+
+### 运营管理平台 `/api/ops/*`（v1.13.0；独立 ops token 鉴权，用户会话不可用）
+
+| 方法 | 路径 | 角色 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/ops/login` | 公开 | 管理员登录（scrypt 校验；错 5 次锁 10 分钟 423；会话 8h 滑动续期） |
+| POST/GET | `/api/ops/logout` `/me` | 登录 | 退出 / 当前管理员与能力位 |
+| GET | `/api/ops/overview` | overview | 8 项核心指标（用户/新增/活跃/会员/营收/订单/未用码/护栏拦截） |
+| GET | `/api/ops/users` | users | 用户列表（**手机号脱敏**；q 匹配完整号码但不回显）+ 分页 |
+| GET | `/api/ops/orders` | orders | 跨用户订单聚合（状态/时间筛选）+ 分页 |
+| GET | `/api/ops/revenue` | revenue | 营收聚合（日/月序列 + 总额/付费用户/ARPPU） |
+| GET | `/api/ops/trend` | reports | 注册/订单/营收按日趋势（7/30/90 天） |
+| GET/POST | `/api/ops/codes` `/codes/generate` `/codes/revoke` | codes | 授权码：列表（fresh/used/revoked + 核销反查）/ 批量生成（≤500，同 codes.json 码源）/ 撤销 |
+| GET/POST | `/api/ops/admins` `/admins/status` | owner | 管理员创建（弱密码 400）/ 启用禁用（禁自己 400） |
+| POST | `/api/ops/change-password` | 登录 | 改密（≥8 位；清 mustChangePass） |
+
+> 审计：codes/admins 全部写操作留 `db.ops.auditLog`（环形 500，无 PII）。角色：owner 全量 / finance 订单·营收·报表 / ops 用户·授权码·报表 / support 用户·订单·概览。
 
 ## 服务端裁决规则（与前端镜像，服务端为准）
 

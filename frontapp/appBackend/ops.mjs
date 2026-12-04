@@ -1,0 +1,336 @@
+// ops.mjs — 运营管理平台领域逻辑（v1.13.0；独立入口，与用户 App 完全分离）
+// 合规红线：
+//   ① 手机号全程脱敏返回（138****0001）；检索支持完整号码但永不回显；
+//   ② 管理员密码 scrypt 加盐哈希；登录失败 5 次/10 分钟锁定；
+//   ③ 所有写操作留审计（auditLog 环形 500，不含 PII）；
+//   ④ 角色权限白名单（owner/finance/ops/support），越权 403。
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { getDb, saveDb, uid, nowIso, todayStr } from './db.mjs'
+import { hashSecret, verifySecret, IS_PROD, normalizeCode } from './domain.mjs'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const CODES_FILE = path.join(__dirname, 'data', 'codes.json')
+const TOKEN_TTL = 8 * 3600 * 1000
+
+/* ---- 管理员 bootstrap（正式环境 fail-closed：无 env 凭据则跳过并告警） ---- */
+export function seedOpsAdmins() {
+  const db = getDb()
+  if (db.ops.admins.length) return
+  if (IS_PROD && !process.env.LEZHI_OPS_PASS) {
+    console.warn('[ops] 正式环境未设置 LEZHI_OPS_USER/LEZHI_OPS_PASS，跳过管理员引导（fail-closed）')
+    return
+  }
+  const username = process.env.LEZHI_OPS_USER || 'admin'
+  const password = process.env.LEZHI_OPS_PASS || 'lezhi-ops-2026'
+  const { salt, hash } = hashSecret(password)
+  db.ops.admins.push({
+    id: uid(), username, name: '超级管理员', role: 'owner', salt, hash,
+    status: 'active', createdAt: nowIso(), lastLoginAt: null, mustChangePass: true
+  })
+  saveDb()
+  console.log(`[ops] 管理员已引导: ${username}（首次登录后请立即修改密码）`)
+}
+
+/* ---- 角色权限（能力白名单） ---- */
+const ROLES = {
+  owner: ['*'],
+  finance: ['overview', 'orders', 'revenue', 'reports'],
+  ops: ['overview', 'users', 'codes', 'reports'],
+  support: ['overview', 'users', 'orders']
+}
+export function can(admin, cap) {
+  const r = ROLES[admin?.role] || []
+  return r.includes('*') || r.includes(cap)
+}
+
+/* ---- 审计 ---- */
+export function audit(actor, action, detail = {}) {
+  const db = getDb()
+  db.ops.auditLog.unshift({ ts: nowIso(), actor: actor?.username || '?', action, detail })
+  if (db.ops.auditLog.length > 500) db.ops.auditLog.length = 500
+}
+
+function publicAdmin(a) {
+  return { id: a.id, username: a.username, name: a.name, role: a.role, status: a.status, mustChangePass: !!a.mustChangePass, lastLoginAt: a.lastLoginAt }
+}
+
+/* ---- 登录 / 会话 ---- */
+export function opsLogin(username, password) {
+  const db = getDb()
+  const now = Date.now()
+  const key = String(username || '')
+  const f = db.ops.loginFails[key] || { n: 0, until: 0 }
+  if (f.until > now) return { ok: false, reason: 'locked', retryInSec: Math.ceil((f.until - now) / 1000) }
+  const admin = db.ops.admins.find((a) => a.username === key && a.status === 'active')
+  if (!admin || !verifySecret(String(password || ''), admin.salt, admin.hash)) {
+    f.n += 1
+    if (f.n >= 5) { f.until = now + 10 * 60 * 1000; f.n = 0 }
+    db.ops.loginFails[key] = f
+    saveDb()
+    return { ok: false, reason: 'bad_credentials' }
+  }
+  delete db.ops.loginFails[key]
+  const token = crypto.randomBytes(24).toString('hex')
+  db.ops.tokens[token] = { adminId: admin.id, expiresAt: now + TOKEN_TTL }
+  admin.lastLoginAt = nowIso()
+  audit(admin, 'login', {})
+  saveDb()
+  return { ok: true, token, admin: publicAdmin(admin) }
+}
+
+export function opsLogout(token) {
+  const db = getDb()
+  const t = db.ops.tokens[token]
+  if (!t) return { ok: true }
+  const a = db.ops.admins.find((x) => x.id === t.adminId)
+  if (a) audit(a, 'logout', {})
+  delete db.ops.tokens[token]
+  saveDb()
+  return { ok: true }
+}
+
+export function opsMe(token) {
+  const db = getDb()
+  const t = token ? db.ops.tokens[token] : null
+  if (!t || t.expiresAt < Date.now()) return null
+  if (t.expiresAt - Date.now() < 3600 * 1000) t.expiresAt = Date.now() + TOKEN_TTL // 滑动续期
+  const a = db.ops.admins.find((x) => x.id === t.adminId && x.status === 'active')
+  return a ? { admin: publicAdmin(a), caps: ROLES[a.role] || [] } : null
+}
+
+/* ---- 脱敏 ---- */
+export function maskPhone(p) {
+  const s = String(p || '')
+  return s.length >= 7 ? s.slice(0, 3) + '****' + s.slice(-4) : '***'
+}
+
+const isPaid = (o) => String(o.status || '').includes('成功') || String(o.status || '').includes('支付')
+
+/* ---- 概览 ---- */
+export function opsOverview() {
+  const db = getDb()
+  const users = Object.values(db.users)
+  const today = todayStr()
+  const now = Date.now()
+  let newToday = 0, activeToday = 0, members = 0, orders = 0, revenue = 0, guardToday = 0
+  for (const u of users) {
+    if (String(u.createdAt || '').slice(0, 10) === today) newToday += 1
+    const d = u.daily
+    if ((d && d.date === today && ((d.lessonsDone || 0) + (d.trainsDone || 0)) > 0) || (u.history || []).some((h) => h.date === today)) activeToday += 1
+    if (u.membership && Date.parse(u.membership.expiresAt || 0) > now) members += 1
+    for (const o of (u.orders || [])) { orders += 1; if (isPaid(o)) revenue += Number(o.amount) || 0 }
+    for (const g of (u.guardLog || [])) if (String(g.ts || '').slice(0, 10) === today) guardToday += 1
+  }
+  const codes = loadCodes()
+  return {
+    users: users.length, newToday, activeToday, members, orders, revenue,
+    codesUnused: codes.filter((c) => !c.revoked).length, guardToday, ts: nowIso()
+  }
+}
+
+/* ---- 用户列表（脱敏；检索匹配完整号码但不回显） ---- */
+export function opsListUsers({ q = '', page = 1, size = 20 } = {}) {
+  const db = getDb()
+  const now = Date.now()
+  let list = Object.entries(db.users).map(([phone, u]) => ({
+    _phone: phone,
+    phoneMasked: maskPhone(phone),
+    createdAt: u.createdAt,
+    member: !!(u.membership && Date.parse(u.membership.expiresAt || 0) > now),
+    memberUntil: u.membership?.expiresAt || null,
+    orders: (u.orders || []).length,
+    spent: (u.orders || []).reduce((s, o) => s + (Number(o.amount) || 0), 0),
+    codesUsed: (u.redeemedCodes || []).length,
+    lessons: Object.keys(u.lessonRecords || {}).length
+  }))
+  const query = String(q || '').replace(/\D/g, '')
+  if (query) list = list.filter((x) => x._phone.includes(query))
+  list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  const total = list.length
+  const pg = Math.max(1, parseInt(page, 10) || 1)
+  const sz = Math.max(1, Math.min(100, parseInt(size, 10) || 20))
+  const items = list.slice((pg - 1) * sz, pg * sz).map(({ _phone, ...rest }) => rest)
+  return { total, page: pg, size: sz, items }
+}
+
+/* ---- 订单（跨用户聚合） ---- */
+export function opsListOrders({ status = '', from = '', to = '', page = 1, size = 20 } = {}) {
+  const db = getDb()
+  let rows = []
+  for (const [phone, u] of Object.entries(db.users)) {
+    for (const o of (u.orders || [])) rows.push({ ...o, phoneMasked: maskPhone(phone) })
+  }
+  if (status) rows = rows.filter((r) => String(r.status || '').includes(status))
+  if (from) rows = rows.filter((r) => String(r.ts || '') >= from)
+  if (to) rows = rows.filter((r) => String(r.ts || '') <= to + 'T99:99:99')
+  rows.sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))
+  const total = rows.length
+  const pg = Math.max(1, parseInt(page, 10) || 1)
+  const sz = Math.max(1, Math.min(100, parseInt(size, 10) || 20))
+  return { total, page: pg, size: sz, items: rows.slice((pg - 1) * sz, pg * sz) }
+}
+
+/* ---- 营收聚合（日/月序列 + 总额 + 付费用户 + ARPPU） ---- */
+export function opsRevenue({ range = 'day' } = {}) {
+  const db = getDb()
+  const buckets = {}
+  const payers = new Set()
+  for (const [phone, u] of Object.entries(db.users)) {
+    for (const o of (u.orders || [])) {
+      if (!isPaid(o)) continue
+      const amount = Number(o.amount) || 0
+      if (!amount) continue
+      const key = range === 'month' ? String(o.ts || '').slice(0, 7) : String(o.ts || '').slice(0, 10)
+      if (!key) continue
+      buckets[key] = (buckets[key] || 0) + amount
+      payers.add(phone)
+    }
+  }
+  const series = Object.entries(buckets)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(range === 'month' ? -12 : -30)
+    .map(([date, amount]) => ({ date, amount }))
+  const total = series.reduce((s, x) => s + x.amount, 0)
+  return { range, series, total, payers: payers.size, arppu: payers.size ? Math.round((total / payers.size) * 100) / 100 : 0 }
+}
+
+/* ---- 趋势（注册/订单/营收按日） ---- */
+export function opsTrend({ days = 30 } = {}) {
+  const db = getDb()
+  const n = Math.max(7, Math.min(90, parseInt(days, 10) || 30))
+  const out = []
+  const users = Object.values(db.users)
+  for (let i = n - 1; i >= 0; i--) {
+    const ds = todayStr(new Date(Date.now() - i * 86400 * 1000))
+    let reg = 0, orders = 0, revenue = 0
+    for (const u of users) {
+      if (String(u.createdAt || '').slice(0, 10) === ds) reg += 1
+      for (const o of (u.orders || [])) {
+        if (String(o.ts || '').slice(0, 10) === ds) { orders += 1; if (isPaid(o)) revenue += Number(o.amount) || 0 }
+      }
+    }
+    out.push({ date: ds, reg, orders, revenue })
+  }
+  return out
+}
+
+/* ---- 授权码（与 gen-codes.mjs 同码源 codes.json；生成/列表/撤销） ---- */
+function loadCodes() {
+  try { return JSON.parse(fs.readFileSync(CODES_FILE, 'utf8')) } catch { return [] }
+}
+function saveCodes(list) { fs.writeFileSync(CODES_FILE, JSON.stringify(list, null, 1)) }
+const CODE_CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // 去易混淆字符 0/O/1/I
+function genCodeStr(existing) {
+  for (;;) {
+    let s = ''
+    for (let i = 0; i < 8; i++) s += CODE_CHARSET[crypto.randomInt(CODE_CHARSET.length)]
+    const code = `LEZHI-${s.slice(0, 4)}-${s.slice(4)}`
+    if (!existing.has(code)) return code
+  }
+}
+export function opsGenCodes(actor, { count = 10, days = 30, channel = 'ops', note = '' } = {}) {
+  const n = Math.max(1, Math.min(500, parseInt(count, 10) || 10))
+  const d = Math.max(1, Math.min(3650, parseInt(days, 10) || 30))
+  const list = loadCodes()
+  const existing = new Set(list.map((c) => c.code))
+  const made = []
+  for (let i = 0; i < n; i++) {
+    const code = genCodeStr(existing)
+    existing.add(code)
+    made.push({
+      code, days: d,
+      channel: String(channel || 'ops').slice(0, 24),
+      note: String(note || '').slice(0, 60),
+      issuedAt: nowIso(), revoked: false
+    })
+  }
+  saveCodes([...list, ...made])
+  audit(actor, 'codes.generate', { count: n, days: d, channel })
+  return { ok: true, codes: made.map((c) => c.code), days: d }
+}
+export function opsListCodes({ status = '', page = 1, size = 20 } = {}) {
+  const db = getDb()
+  // 核销状态：扫描用户 redeemedCodes（原型规模可行；生产应换独立核销台账表）
+  const usedMap = {}
+  for (const [phone, u] of Object.entries(db.users)) {
+    for (const c of (u.redeemedCodes || [])) {
+      const key = normalizeCode(c)
+      ;(usedMap[key] = usedMap[key] || []).push(maskPhone(phone))
+    }
+  }
+  let rows = loadCodes().map((c) => {
+    const used = usedMap[normalizeCode(c.code)] || []
+    return {
+      code: c.code, days: c.days, channel: c.channel || '', note: c.note || '', issuedAt: c.issuedAt || null,
+      revoked: !!c.revoked, usedCount: used.length, usedBy: used.slice(0, 3),
+      status: c.revoked ? 'revoked' : (used.length ? 'used' : 'fresh')
+    }
+  })
+  if (status) rows = rows.filter((r) => r.status === status)
+  rows.sort((a, b) => String(b.issuedAt || '').localeCompare(String(a.issuedAt || '')))
+  const total = rows.length
+  const pg = Math.max(1, parseInt(page, 10) || 1)
+  const sz = Math.max(1, Math.min(100, parseInt(size, 10) || 20))
+  return { total, page: pg, size: sz, items: rows.slice((pg - 1) * sz, pg * sz) }
+}
+export function opsRevokeCode(actor, codeRaw) {
+  const code = normalizeCode(codeRaw)
+  const list = loadCodes()
+  const hit = list.find((c) => normalizeCode(c.code) === code)
+  if (!hit) return { ok: false, reason: 'not_found' }
+  hit.revoked = true
+  saveCodes(list)
+  audit(actor, 'codes.revoke', { code: code.slice(0, 4) + '****' + code.slice(-4) })
+  return { ok: true }
+}
+
+/* ---- 管理员管理（仅 owner） ---- */
+export function opsListAdmins() {
+  const db = getDb()
+  return { items: db.ops.admins.map(publicAdmin) }
+}
+export function opsCreateAdmin(actor, { username, password, name, role } = {}) {
+  if (actor.role !== 'owner') return { ok: false, reason: 'forbidden' }
+  const u = String(username || '').trim()
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(u)) return { ok: false, reason: 'bad_username' }
+  if (!/^\S{8,64}$/.test(String(password || ''))) return { ok: false, reason: 'weak_password' }
+  if (!['owner', 'ops', 'finance', 'support'].includes(role)) return { ok: false, reason: 'bad_role' }
+  const db = getDb()
+  if (db.ops.admins.some((a) => a.username === u)) return { ok: false, reason: 'exists' }
+  const { salt, hash } = hashSecret(password)
+  const admin = {
+    id: uid(), username: u, name: String(name || u).slice(0, 20), role, salt, hash,
+    status: 'active', createdAt: nowIso(), lastLoginAt: null, mustChangePass: true
+  }
+  db.ops.admins.push(admin)
+  audit(actor, 'admin.create', { target: u, role })
+  saveDb()
+  return { ok: true, admin: publicAdmin(admin) }
+}
+export function opsSetAdminStatus(actor, id, status) {
+  if (actor.role !== 'owner') return { ok: false, reason: 'forbidden' }
+  const db = getDb()
+  const a = db.ops.admins.find((x) => x.id === id)
+  if (!a) return { ok: false, reason: 'not_found' }
+  if (a.username === actor.username && status !== 'active') return { ok: false, reason: 'self_disable_forbidden' }
+  a.status = status === 'active' ? 'active' : 'disabled'
+  audit(actor, 'admin.status', { target: a.username, status: a.status })
+  saveDb()
+  return { ok: true }
+}
+export function opsChangePassword(actor, oldPass, newPass) {
+  const db = getDb()
+  const a = db.ops.admins.find((x) => x.id === actor.id)
+  if (!a || !verifySecret(String(oldPass || ''), a.salt, a.hash)) return { ok: false, reason: 'bad_credentials' }
+  if (!/^\S{8,64}$/.test(String(newPass || ''))) return { ok: false, reason: 'weak_password' }
+  const { salt, hash } = hashSecret(newPass)
+  a.salt = salt
+  a.hash = hash
+  a.mustChangePass = false
+  audit(actor, 'admin.changePassword', {})
+  saveDb()
+  return { ok: true }
+}

@@ -9,19 +9,25 @@ const DB_FILE = path.join(__dirname, 'data', 'db.json')
 // 与 domain.mjs 同源的本地常量（避免循环依赖）：正式环境 demoMode 一律 fail-closed
 const IS_PROD = process.env.LEZHI_ENV === 'production'
 
-let db = { users: {}, sessions: {}, codes: {} }
+let db = { users: {}, sessions: {}, codes: {}, ops: defaultOps() }
 let saveTimer = null
+
+// v1.13.0 运营管理平台顶层集合（与用户 App 数据完全分离）：
+// admins 管理员（scrypt 哈希密码）/ auditLog 操作审计（环形 500）/ tokens 会话 / loginFails 登录频控
+function defaultOps() { return { admins: [], auditLog: [], tokens: {}, loginFails: {} } }
 
 export function loadDb() {
   try {
     if (fs.existsSync(DB_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
       db = { users: parsed.users || {}, sessions: parsed.sessions || {}, codes: parsed.codes || {} }
+      const o = parsed.ops && typeof parsed.ops === 'object' ? parsed.ops : {}
+      db.ops = { admins: o.admins || [], auditLog: o.auditLog || [], tokens: o.tokens || {}, loginFails: o.loginFails || {} }
       console.log(`[db] loaded ${Object.keys(db.users).length} user(s)`)
     }
   } catch (e) {
     console.warn('[db] load failed, starting fresh:', e.message)
-    db = { users: {}, sessions: {}, codes: {} }
+    db = { users: {}, sessions: {}, codes: {}, ops: defaultOps() }
   }
 }
 
