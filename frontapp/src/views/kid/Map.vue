@@ -11,9 +11,16 @@ import { track, EV } from '../../track'
 import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
 import Companion from '../../components/Companion.vue'
+import { STICKERS, earnedStickerIds } from '../../sticker'
 
 const router = useRouter()
 const plan = computed(() => getDailyPlan())
+// v2.1 P4-02 贴纸册：完课即点亮（纯推导，零上传）
+const earnedIds = computed(() => earnedStickerIds(store.lessonRecords as Record<string, { stars: number }>))
+function cheerSticker(s: (typeof STICKERS)[number]) {
+  if (earnedIds.value.includes(s.id)) speak(`恭喜收集「${s.name}」贴纸！${s.praise}`)
+  else speak('这枚贴纸还藏着哦，完成对应的课程就能点亮它！')
+}
 const nodes = computed(() => lessonNodes())
 const member = computed(() => isMember())
 const planLesson = computed(() => LESSONS.find((l) => l.id === plan.value.lessonId))
@@ -104,7 +111,25 @@ onMounted(() => {
         <button class="btn btn-primary" @click="openGate('member')">👑 请爸爸妈妈开通</button>
       </div>
 
-      <div v-else class="lesson-track">
+      <!-- v2.1 P4-02 U1 故事线：小狐狸点心店六站进度（已解锁单元内，与课程轨道并列） -->
+      <div v-if="unitOpen(u.unit) && u.journey" class="card journey-card">
+        <div class="j-head">
+          <span>🦊 {{ u.journey.title }}</span>
+          <span class="j-count">{{ nodes.filter((x) => x.unit === u.unit && x.stars > 0).length }}/{{ nodes.filter((x) => x.unit === u.unit).length }} 站</span>
+        </div>
+        <div class="j-logline">{{ u.journey.logline }}</div>
+        <div class="j-dots">
+          <span
+            v-for="n in nodes.filter((x) => x.unit === u.unit)"
+            :key="n.id"
+            class="j-dot"
+            :class="{ on: n.stars > 0 }"
+            :title="n.title"
+          >{{ n.stars > 0 ? '⭐' : '·' }}</span>
+        </div>
+      </div>
+
+      <div v-if="unitOpen(u.unit)" class="lesson-track">
         <button
           v-for="n in nodes.filter((x) => x.unit === u.unit)"
           :key="n.id"
@@ -119,7 +144,58 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- v2.1 P4-02 贴纸册：U1 六课各一枚，完课点亮（纯推导、零上传） -->
+    <div class="card sticker-card">
+      <div class="st-head">
+        <span>📒 乐乐的贴纸册</span>
+        <span class="st-count">{{ earnedIds.length }}/{{ STICKERS.length }}</span>
+      </div>
+      <div class="st-grid">
+        <button
+          v-for="s in STICKERS"
+          :key="s.id"
+          class="st-cell"
+          :class="{ got: earnedIds.includes(s.id) }"
+          @click="cheerSticker(s)"
+        >
+          <span class="st-emoji">{{ earnedIds.includes(s.id) ? s.emoji : '❓' }}</span>
+          <span class="st-name">{{ earnedIds.includes(s.id) ? s.name : '？？' }}</span>
+        </button>
+      </div>
+      <div class="st-hint">完成 U1 课程点亮贴纸 · 点一点听乐乐夸夸你</div>
+    </div>
+
     <UnlockGate :show="gate.show" :reason="gate.reason" @close="gate.show = false" />
     <KidNav active="map" />
   </div>
 </template>
+
+<style scoped>
+/* v2.1 P4-02 U1 故事线卡 */
+.journey-card { padding: 12px 16px; margin-bottom: 12px; }
+.j-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 900; }
+.j-count { font-size: 12px; color: #e08a00; font-weight: 900; }
+.j-logline { font-size: 12px; color: #667; margin-top: 4px; line-height: 1.5; }
+.j-dots { display: flex; gap: 10px; margin-top: 8px; }
+.j-dot {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #f1f3f8; color: #bbc; font-size: 12px; font-weight: 900;
+}
+.j-dot.on { background: #fff3d6; color: #e08a00; }
+/* v2.1 P4-02 贴纸册 */
+.sticker-card { padding: 12px 16px; margin-bottom: 12px; }
+.st-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 900; }
+.st-count { font-size: 12px; color: #2aa876; font-weight: 900; }
+.st-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+.st-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 4px; border: 2px dashed #dfe3ee; border-radius: 14px;
+  background: #fafbff; cursor: pointer;
+}
+.st-cell.got { border-style: solid; border-color: #ffd98a; background: #fffaf0; }
+.st-emoji { font-size: 26px; line-height: 1; }
+.st-name { font-size: 11px; font-weight: 700; color: #889; }
+.st-cell.got .st-name { color: #9a6b1f; }
+.st-hint { font-size: 11px; color: #889; margin-top: 8px; text-align: center; }
+</style>
