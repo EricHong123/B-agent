@@ -37,7 +37,7 @@ appBackend/
 ├── domain.mjs        # 业务域：镜像前端 logic.ts / api.ts / config.ts 全部裁决规则（服务端权威）
 ├── scripts/export-content.mjs  # src/data/lessons.ts + shop.ts → data/content.json
 └── data/
-    ├── content.json  # 内容源（18 课/3 单元/12 SKU，入库版本化）
+    ├── content.json  # 内容源（20 课/3 单元/12 SKU，入库版本化；v2.2 起 U2 含 2 节 SEL 自我调节课）
     └── db.json       # 运行时用户数据（gitignore，勿入库）
 ```
 

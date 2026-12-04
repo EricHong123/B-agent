@@ -92,5 +92,20 @@ console.log('== 4) 离线延伸卡内容下发（V21-P2-02）==')
   ok('答案剥离回归（无 correct 字段）', !JSON.stringify(c1.data?.lesson).includes('"correct"'))
 }
 
+console.log('== 5) U2 自我调节 SEL 课进内容管线（V22-P5-03）==')
+{
+  const t = await register(`138${S.slice(1)}9`, '9999')
+  const anon = await j(`${B}/content/lessons/u2l7`, { headers: auth(t) })
+  ok('非会员 U2 SEL 课 → 403（会员门禁不变）', anon.status === 403, String(anon.status))
+  await j(`${B}/membership/redeem`, { method: 'POST', headers: auth(t), body: JSON.stringify({ code: 'LEZHI-VIP-7D' }) })
+  const d = (await j(`${B}/content/lessons/u2l7`, { headers: auth(t) })).data
+  const l7 = d?.lesson
+  ok('会员下发 u2l7：selPick 题型 + offlineCard + 答案剥离',
+    l7?.introQ?.type === 'selPick' && l7?.practice?.length === 3 && l7?.test?.length === 2 &&
+    !!l7?.offlineCard && !JSON.stringify(d).includes('"correct"'), JSON.stringify(l7 && { i: l7.introQ?.type, p: l7.practice?.length, t: l7.test?.length }))
+  const d8 = (await j(`${B}/content/lessons/u2l8`, { headers: auth(t) })).data
+  ok('u2l8 下发完整（求助表达课）', d8?.lesson?.id === 'u2l8' && d8?.lesson?.practice?.length === 3, JSON.stringify(d8?.lesson?.id))
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

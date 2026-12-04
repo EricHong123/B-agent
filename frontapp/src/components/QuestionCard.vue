@@ -117,8 +117,8 @@ const showHintBtn = computed(() => props.mode === 'practice' && st.wrongOnce && 
       <span v-for="(e, i) in q.scene" :key="i" class="q-item">{{ e }}</span>
     </div>
 
-    <!-- choice / countPick 选项（支持 SVG 形状选项，U2 认识图形） -->
-    <div v-if="q.type === 'choice' || q.type === 'countPick'" class="q-options">
+    <!-- choice / countPick / selPick 选项（支持 SVG 形状选项，U2 认识图形；selPick = v2.2 SEL 情境题） -->
+    <div v-if="q.type === 'choice' || q.type === 'countPick' || q.type === 'selPick'" class="q-options">
       <button
         v-for="(opt, i) in q.options"
         :key="i"

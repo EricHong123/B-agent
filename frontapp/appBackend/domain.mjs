@@ -215,6 +215,7 @@ export function gradeSelection(q, selection) {
     case 'countPick':
     case 'gridTap':
     case 'patternFill':
+    case 'selPick': // v2.2 P5-03 SEL 情境题（选项语义同 choice）
       return Number(selection.index) === q.correct
     case 'pickAll': {
       const target = []

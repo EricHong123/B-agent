@@ -5,6 +5,8 @@
 export interface Choice { emoji?: string; text?: string; shape?: string; color?: string }
 export type Question =
   | { type: 'choice'; prompt: string; options: Choice[]; correct: number; clues?: string[] }
+  // v2.2 P5-03 SEL 情境题：行为练习（「遇到…怎么做」），与知识题分开计入画像（selPick 独立维度）
+  | { type: 'selPick'; prompt: string; options: Choice[]; correct: number }
   | { type: 'pickAll'; prompt: string; target: string; scene: string[] }
   | { type: 'countPick'; prompt: string; scene: string[]; options: Choice[]; correct: number }
   | { type: 'gridTap'; prompt: string; rows: number; cols: number; cells: string[]; correct: number; mark?: number; axis?: 'v' | 'h' }
@@ -291,6 +293,48 @@ export const LESSONS: Lesson[] = [
       { type: 'gridTap', prompt: '上下对称：点出 ⭐ 下面的镜像位置', rows: 2, cols: 4, cells: ['🌈', '⭐', '⭐', '🌈', '🌈', '⭐', '⭐', '🌈'], correct: 5, mark: 1, axis: 'h' },
       { type: 'choice', prompt: '哪个图形的角最多？', options: [{ shape: 'triangle', color: '#ff8a3d' }, { shape: 'hexagon', color: '#58c98a' }, { shape: 'circle', color: '#8ecdf7' }], correct: 1 },
       { type: 'patternFill', prompt: '最后一步：下一个是？', seq: ['⭐', '⭐', '🌙', '⭐', '⭐', null], options: [{ emoji: '⭐' }, { emoji: '🌙' }, { emoji: '☀️' }], correct: 1 }
+    ]
+  },
+
+  // ==================== U2 自我调节 SEL 课（v2.2 P5-03；情境行为练习，非诊断/非功效表述） ====================
+  {
+    id: 'u2l7', unit: 2, idx: 7, title: '学会等待', kp: '等待与坚持',
+    offlineCard: { emoji: '🚦', title: '红绿灯游戏', minutes: 10, steps: ['和爸爸妈妈玩红绿灯游戏（或在走廊里轮流慢慢走）', '听到「红灯」立刻停住，做 3 个深呼吸', '换对方来当发令员，轮流等待', '进阶：吃饭时练习轮流等——「等一个人吃完换下一个」'] },
+    story: { lines: ['旋转木马排起了长队！', '乐乐等得有点着急，想直接冲上去。', '深呼吸——排好队，马上轮到我们啦。'], scene: ['🎠', '🦊', '🌬️'] },
+    introQ: { type: 'selPick', prompt: '滑滑梯前排着长队，你先做什么？', options: [{ emoji: '🌬️', text: '深呼吸，排队等' }, { emoji: '🤜', text: '挤到最前面' }], correct: 0 },
+    teach: [
+      { emoji: '🌬️', text: '等待魔法呼吸：慢慢吸气，慢慢呼气，心里就不着急了', anim: 'pop' },
+      { emoji: '🔢', text: '等的时候可以数到 10、唱一首歌，时间过得飞快', anim: 'bounce' },
+      { emoji: '💪', text: '拼图还没拼好也不放弃：休息一下，再试一次', anim: 'pop' }
+    ],
+    practice: [
+      { type: 'selPick', prompt: '等旋转木马时，轮到你之前你先——', options: [{ emoji: '🪑', text: '站好等轮到自己' }, { emoji: '🤛', text: '把别人拉开' }], correct: 0 },
+      { type: 'selPick', prompt: '鞋带试了好几次都没系好，你——', options: [{ emoji: '💪', text: '深呼吸再试一次' }, { emoji: '😫', text: '把鞋扔出去' }], correct: 0 },
+      { type: 'selPick', prompt: '饼干还在烤箱里，你——', options: [{ emoji: '👀', text: '看着它，不动手' }, { emoji: '🍪', text: '先拿出来一块' }], correct: 0 }
+    ],
+    test: [
+      { type: 'selPick', prompt: '还没轮到的时候，心里对自己说——', options: [{ emoji: '🗨️', text: '「我可以多等一会儿」' }, { emoji: '🗯️', text: '「我现在就要！」' }], correct: 0 },
+      { type: 'selPick', prompt: '朋友还没玩完，你想玩，可以说——', options: [{ emoji: '🗨️', text: '「你玩完就轮到我，好吗？」' }, { emoji: '🤏', text: '直接抢过来' }], correct: 0 }
+    ]
+  },
+  {
+    id: 'u2l8', unit: 2, idx: 8, title: '我会寻求帮助', kp: '求助表达',
+    offlineCard: { emoji: '🤝', title: '家里的「帮我一下」练习', minutes: 10, steps: ['请妈妈或爸爸帮忙完成 3 件小事（够东西/开包装/拿纸）', '练习说「请帮我……好吗？」和「谢谢你」', '换你当小帮手：帮家人做一件事，接受对方的感谢', '聊一聊：今天请谁帮了忙？他开心吗？'] },
+    story: { lines: ['积木箱太重了，乐乐一个人搬不动。', '这次她不哭也不发脾气，去找了姐姐。', '「姐姐，请帮我搬一下，好吗？」'], scene: ['🦊', '📦', '🙋'] },
+    introQ: { type: 'selPick', prompt: '够不着高处的玩具，你会——', options: [{ emoji: '🙋', text: '请大人帮忙' }, { emoji: '🩰', text: '踮脚使劲够' }], correct: 0 },
+    teach: [
+      { emoji: '🗨️', text: '说清楚：「我需要帮助，请帮我……好吗？」', anim: 'pop' },
+      { emoji: '🙏', text: '别人帮了你，记得说「谢谢你」', anim: 'bounce' },
+      { emoji: '🤝', text: '也可以请朋友帮忙；朋友请你帮忙时，也尽量帮一帮', anim: 'pop' }
+    ],
+    practice: [
+      { type: 'selPick', prompt: '积木倒了怎么都搭不好，你——', options: [{ emoji: '👩‍🏫', text: '请老师再教一次' }, { emoji: '✏️', text: '把本子撕掉' }], correct: 0 },
+      { type: 'selPick', prompt: '打不开果酱瓶，你——', options: [{ emoji: '🙋', text: '请大人帮忙拧开' }, { emoji: '🦷', text: '用牙咬瓶盖' }], correct: 0 },
+      { type: 'selPick', prompt: '同学帮助了你，你要说——', options: [{ emoji: '🙏', text: '「谢谢你！」' }, { emoji: '🤐', text: '装作没发生' }], correct: 0 }
+    ],
+    test: [
+      { type: 'selPick', prompt: '请求帮助的时候，这样说——', options: [{ emoji: '🗨️', text: '「请帮我……好吗？」' }, { emoji: '🤫', text: '直接拉住别人的手' }], correct: 0 },
+      { type: 'selPick', prompt: '想办法还是不会时，寻求帮助是——', options: [{ emoji: '👍', text: '一个好办法' }, { emoji: '😞', text: '很丢人的事' }], correct: 0 }
     ]
   },
 
