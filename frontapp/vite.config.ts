@@ -16,7 +16,7 @@ export default defineConfig({
       manifest: {
         name: '乐智乐学',
         short_name: '乐智乐学',
-        version: '1.13.4',
+        version: '1.14.0',
         description: '3-12 岁儿童专注力训练与知识启蒙（MVP 原型）',
         lang: 'zh-CN',
         theme_color: '#FF8A3D',

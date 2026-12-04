@@ -14,13 +14,20 @@ const err = ref('')
 const genMsg = ref('')
 const lastCodes = ref<string[]>([])
 const busy = ref(false)
+const stats = ref<any>(null)
+
+/** 渠道效果：按 channel 聚合发放/核销/撤销与核销率（判断投放质量） */
+async function loadStats() {
+  const r = await opsCall('/codes/stats')
+  if (r.ok) stats.value = r.data
+}
 
 async function load(p = page.value) {
   const r = await opsCall(`/codes?status=${encodeURIComponent(status.value)}&page=${p}&size=20`)
   if (r.ok) { data.value = r.data; page.value = p; err.value = '' }
   else err.value = r.status === 403 ? '无权限管理授权码' : '加载失败'
 }
-onMounted(() => load(1))
+onMounted(() => { void load(1); void loadStats() })
 
 async function generate() {
   busy.value = true
@@ -30,14 +37,14 @@ async function generate() {
   if (r.ok) {
     lastCodes.value = r.data.codes || []
     genMsg.value = `✅ 已生成 ${lastCodes.value.length} 个（${r.data.days} 天有效）`
-    load(1)
+    load(1); void loadStats()
   } else genMsg.value = '生成失败'
 }
 
 async function revoke(code: string) {
   if (!window.confirm(`撤销授权码 ${code}？撤销后不可再兑换。`)) return
   const r = await opsCall('/codes/revoke', { method: 'POST', body: { code } })
-  if (r.ok) load(page.value)
+  if (r.ok) { load(page.value); void loadStats() }
   else genMsg.value = '撤销失败'
 }
 
@@ -52,6 +59,27 @@ const pages = () => (data.value ? Math.max(1, Math.ceil(data.value.total / data.
   <div>
     <h2 class="ops-h">授权码管理</h2>
     <div v-if="err" class="ops-banner">{{ err }}</div>
+    <div v-if="stats" class="ops-panel">
+      <h3>渠道效果分析</h3>
+      <div class="ops-cards">
+        <div class="ops-card"><div class="num">{{ stats.totals.issued }}</div><div class="lab">累计发放</div></div>
+        <div class="ops-card"><div class="num">{{ stats.totals.used }}</div><div class="lab">已核销</div></div>
+        <div class="ops-card"><div class="num">{{ stats.totals.unused }}</div><div class="lab">未使用</div></div>
+        <div class="ops-card"><div class="num">{{ stats.totals.revoked }}</div><div class="lab">已撤销</div></div>
+        <div class="ops-card"><div class="num">{{ stats.totals.redeemRate }}%</div><div class="lab">整体核销率</div></div>
+      </div>
+      <table class="ops-tb" v-if="stats.channels.length">
+        <thead><tr><th>渠道</th><th>发放</th><th>已核销</th><th>已撤销</th><th>核销率</th><th>累计天数</th></tr></thead>
+        <tbody>
+          <tr v-for="c in stats.channels" :key="c.channel">
+            <td>{{ c.channel }}</td><td>{{ c.issued }}</td><td>{{ c.used }}</td><td>{{ c.revoked }}</td>
+            <td><span class="ops-tag" :class="c.redeemRate >= 20 ? 'green' : (c.redeemRate > 0 ? 'blue' : 'gray')">{{ c.redeemRate }}%</span></td>
+            <td>{{ c.days }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="ops-note">口径：核销率 = 已核销 ÷（发放 − 已撤销）；撤销码不计入分母。渠道来自生成时填写的「渠道」字段。</div>
+    </div>
     <div class="ops-panel">
       <h3>批量生成</h3>
       <div class="ops-form">

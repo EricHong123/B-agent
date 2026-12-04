@@ -412,6 +412,31 @@ route('POST', '/api/ops/admins/status', (q, res, body, doc, params, req) => {
   const r = OPS.opsSetAdminStatus(me.admin, body?.id, body?.status)
   json(res, r.ok ? 200 : r.reason === 'forbidden' ? 403 : 400, r)
 }, { needAuth: false })
+/* ---- v1.14.0 E5-02：导出与渠道效果 ---- */
+route('GET', '/api/ops/export/users', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'users')
+  if (!me) return
+  const r = OPS.opsExportUsers(me.admin, { q: q.get('q') || '', member: q.get('member') || 'all' })
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', `attachment; filename="${r.filename}"`)
+  json(res, 200, { ok: true, filename: r.filename, truncated: r.truncated, csv: r.csv })
+}, { needAuth: false })
+
+route('GET', '/api/ops/export/orders', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'orders')
+  if (!me) return
+  const r = OPS.opsExportOrders(me.admin, { status: q.get('status') || '', from: q.get('from') || '', to: q.get('to') || '' })
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', `attachment; filename="${r.filename}"`)
+  json(res, 200, { ok: true, filename: r.filename, truncated: r.truncated, csv: r.csv })
+}, { needAuth: false })
+
+route('GET', '/api/ops/codes/stats', (q, res, body, doc, params, req) => {
+  const me = opsAuth(req, res, 'codes')
+  if (!me) return
+  json(res, 200, { ok: true, ...OPS.opsCodeStats() })
+}, { needAuth: false })
+
 route('POST', '/api/ops/change-password', (q, res, body, doc, params, req) => {
   const me = opsAuth(req, res)
   if (!me) return

@@ -97,6 +97,25 @@ if (typeof window !== 'undefined') {
 
 export interface OpsResult { ok: boolean; status: number; data: any }
 
+/**
+ * 拉取 CSV 并触发浏览器下载（v1.14.0 运营导出）。
+ * 导出内容仅含脱敏字段，服务端已做审计。
+ */
+export async function opsDownloadCsv(path: string, fallbackName = 'export.csv'): Promise<{ ok: boolean; name: string; reason?: string }> {
+  const r = await opsCall(path)
+  if (!r.ok || !r.data?.csv) return { ok: false, name: fallbackName, reason: r.status ? `服务返回 ${r.status}` : '网络异常' }
+  const blob = new Blob([r.data.csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = r.data.filename || fallbackName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+  return { ok: true, name: r.data.filename || fallbackName }
+}
+
 export async function opsCall(path: string, opts: { method?: string; body?: unknown } = {}): Promise<OpsResult> {
   const method = opts.method || 'GET'
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }

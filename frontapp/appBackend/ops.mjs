@@ -334,3 +334,101 @@ export function opsChangePassword(actor, oldPass, newPass) {
   saveDb()
   return { ok: true }
 }
+/* ==== v1.14.0 E5-02：运营导出与渠道效果分析 ==== */
+
+/** CSV 字段转义（RFC 4180）：含逗号/引号/换行则加引号并双写引号 */
+function csvCell(v) {
+  const s = v === null || v === undefined ? '' : String(v)
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+/** 组装 CSV（带 UTF-8 BOM，Excel 直接双击不乱码） */
+export function toCsv(headers, rows) {
+  const lines = [headers.map(csvCell).join(',')]
+  for (const r of rows) lines.push(r.map(csvCell).join(','))
+  return '\uFEFF' + lines.join('\r\n')
+}
+
+const EXPORT_MAX = 5000 // 单次导出上限：防误操作拖垮进程
+
+/**
+ * 用户导出（对账/分析用）。合规红线：仅输出脱敏手机号，完整号码永不进 CSV。
+ * @param {{q?:string, member?:string}} opts member: all|member|free
+ */
+export function opsExportUsers(actor, { q = '', member = 'all' } = {}) {
+  const db = getDb()
+  const now = Date.now()
+  const query = String(q || '').replace(/\D/g, '')
+  let rows = Object.entries(db.users).map(([phone, u]) => ({
+    phoneMasked: maskPhone(phone),
+    createdAt: u.createdAt || '',
+    member: !!(u.membership && Date.parse(u.membership.expiresAt || 0) > now),
+    memberUntil: u.membership?.expiresAt || '',
+    orders: (u.orders || []).length,
+    spent: (u.orders || []).reduce((s, o) => s + (Number(o.amount) || 0), 0),
+    codesUsed: (u.redeemedCodes || []).length,
+    lessons: Object.keys(u.lessonRecords || {}).length
+  }))
+  if (query) rows = rows.filter((r) => r.phoneMasked.includes(query))
+  if (member === 'member') rows = rows.filter((r) => r.member)
+  if (member === 'free') rows = rows.filter((r) => !r.member)
+  rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  const truncated = rows.length > EXPORT_MAX
+  const out = rows.slice(0, EXPORT_MAX)
+  audit(actor, 'export.users', { rows: out.length, truncated })
+  return {
+    filename: `lezhi-users-${todayStr()}.csv`,
+    truncated,
+    csv: toCsv(
+      ['手机号(脱敏)', '注册时间', '是否会员', '会员到期', '订单数', '累计消费', '用码数', '完课数'],
+      out.map((r) => [r.phoneMasked, r.createdAt, r.member ? '会员' : '免费', r.memberUntil, r.orders, r.spent, r.codesUsed, r.lessons])
+    )
+  }
+}
+
+/** 订单导出（财务对账）：仅脱敏手机号 + 订单要素 */
+export function opsExportOrders(actor, { status = '', from = '', to = '' } = {}) {
+  const base = opsListOrders({ status, from, to, page: 1, size: EXPORT_MAX })
+  audit(actor, 'export.orders', { rows: base.items.length, total: base.total })
+  return {
+    filename: `lezhi-orders-${todayStr()}.csv`,
+    truncated: base.total > base.items.length,
+    csv: toCsv(
+      ['订单号', '时间', '用户(脱敏)', '项目', '金额', '状态'],
+      base.items.map((o) => [o.id, o.ts || '', o.phoneMasked, o.plan || '', o.amount ?? 0, o.status || ''])
+    )
+  }
+}
+
+/**
+ * 渠道码效果分析：按 channel 聚合生成量与核销率，用于判断投放渠道质量。
+ * 口径：核销 = 该码出现在任一用户档案的 redeemedCodes 中。
+ */
+export function opsCodeStats() {
+  const db = getDb()
+  const usedSet = new Set()
+  for (const u of Object.values(db.users)) {
+    for (const c of (u.redeemedCodes || [])) usedSet.add(normalizeCode(c))
+  }
+  const byChannel = new Map()
+  for (const c of loadCodes()) {
+    const ch = c.channel || '(未标注)'
+    const g = byChannel.get(ch) || { channel: ch, issued: 0, used: 0, revoked: 0, days: 0 }
+    g.issued += 1
+    if (c.revoked) g.revoked += 1
+    else if (usedSet.has(normalizeCode(c.code))) g.used += 1
+    g.days += Number(c.days) || 0
+    byChannel.set(ch, g)
+  }
+  const channels = [...byChannel.values()].map((g) => ({
+    ...g,
+    // 核销率分母排除已撤销码（撤销码不可能被核销）
+    redeemRate: g.issued - g.revoked > 0 ? Math.round((g.used / (g.issued - g.revoked)) * 1000) / 10 : 0
+  })).sort((a, b) => b.issued - a.issued)
+  const totals = channels.reduce((a, g) => ({
+    issued: a.issued + g.issued, used: a.used + g.used, revoked: a.revoked + g.revoked
+  }), { issued: 0, used: 0, revoked: 0 })
+  return {
+    channels,
+    totals: { ...totals, unused: totals.issued - totals.used - totals.revoked, redeemRate: totals.issued - totals.revoked > 0 ? Math.round((totals.used / (totals.issued - totals.revoked)) * 1000) / 10 : 0 }
+  }
+}

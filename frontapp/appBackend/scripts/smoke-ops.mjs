@@ -22,13 +22,17 @@ async function regUser(phone) {
   return v.data?.token || ''
 }
 
+/** 模块级 token：供后续测试组复用（原为块级作用域） */
+let T = ''
+let FT = ''
+
 console.log('== 1) 管理员鉴权 ==')
 {
   const bad = await ops(null, '/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'definitely-wrong' }) })
   ok('错误密码 → 401', bad.status === 401, String(bad.status))
   const lg = await ops(null, '/login', { method: 'POST', body: JSON.stringify({ username: process.env.LEZHI_OPS_USER || 'admin', password: process.env.LEZHI_OPS_PASS || 'lezhi-ops-2026' }) })
   ok('owner 登录 → token + role', lg.status === 200 && lg.data?.token && lg.data?.admin?.role === 'owner', JSON.stringify(lg.data?.admin))
-  const T = lg.data.token
+  T = lg.data.token
   const noTok = await ops(null, '/overview')
   ok('无 token → 401', noTok.status === 401, String(noTok.status))
   const userTok = await regUser(`137${S.slice(1)}1`)
@@ -69,7 +73,7 @@ console.log('== 1) 管理员鉴权 ==')
   const fU = cre.data?.admin?.username
   const fl = await ops(null, '/login', { method: 'POST', body: JSON.stringify({ username: fU, password: 'finance-pass-1' }) })
   ok('finance 登录成功', fl.data?.ok === true && fl.data?.admin?.role === 'finance', '')
-  const FT = fl.data?.token
+  FT = fl.data?.token
   const fUsers = await ops(FT, '/users')
   ok('finance 查用户 → 403', fUsers.status === 403, String(fUsers.status))
   const fOrders = await ops(FT, '/orders')
@@ -79,6 +83,30 @@ console.log('== 1) 管理员鉴权 ==')
   for (let i = 0; i < 5; i++) await ops(null, '/login', { method: 'POST', body: JSON.stringify({ username: fU, password: 'wrong-pass' }) })
   const lock = await ops(null, '/login', { method: 'POST', body: JSON.stringify({ username: fU, password: 'finance-pass-1' }) })
   ok('连错 5 次 → 锁定 423', lock.status === 423 && lock.data?.reason === 'locked', JSON.stringify(lock.data))
+}
+
+console.log('== 5) v1.14.0 导出与渠道效果 ==')
+{
+  const eu = await ops(T, '/export/users')
+  ok('用户导出 200 + CSV 头', eu.status === 200 && typeof eu.data?.csv === 'string' && eu.data.csv.startsWith('\uFEFF'), String(eu.status))
+  ok('用户导出仅脱敏号码（无完整 11 位）', !/(^|[^\d])1[3-9]\d{9}([^\d]|$)/.test((eu.data?.csv || '').replace(/"/g, '')))
+  ok('用户导出含表头与数据行', (eu.data?.csv || '').split('\r\n').length >= 2)
+  const eum = await ops(T, '/export/users?member=member')
+  ok('按会员筛选导出可用', eum.status === 200, String(eum.status))
+  const eo = await ops(T, '/export/orders')
+  ok('订单导出 200 + 表头', eo.status === 200 && (eo.data?.csv || '').includes('订单号'), String(eo.status))
+  const st = await ops(T, '/codes/stats')
+  ok('渠道效果 200 + 结构完整', st.status === 200 && Array.isArray(st.data?.channels) && !!st.data?.totals, String(st.status))
+  const tot = st.data?.totals || {}
+  ok('汇总口径自洽（发放=核销+撤销+未用）', tot.issued === (tot.used || 0) + (tot.revoked || 0) + (tot.unused || 0), JSON.stringify(tot))
+  // 权限：finance 无 users 权限 → 用户导出 403
+  const fe = await ops(FT, '/export/users')
+  ok('finance 导出用户 → 403', fe.status === 403, String(fe.status))
+  const feo = await ops(FT, '/export/orders')
+  ok('finance 导出订单 → 200', feo.status === 200, String(feo.status))
+  // 无 token
+  const an = await ops(null, '/export/users')
+  ok('无 token 导出 → 401', an.status === 401, String(an.status))
 }
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)

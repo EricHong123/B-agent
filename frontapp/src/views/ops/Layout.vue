@@ -110,7 +110,7 @@ function logout() {
 <template>
   <div class="ops-layout">
     <aside class="ops-side">
-      <div class="ops-logo">乐智乐学<small>运营管理平台 v1.13</small></div>
+      <div class="ops-logo">乐智乐学<small>运营管理平台 v1.14</small></div>
       <nav class="ops-nav">
         <router-link v-for="n in visibleNavs" :key="n.path" :to="n.path" :class="{ on: route.path === n.path }">{{ n.label }}</router-link>
       </nav>
