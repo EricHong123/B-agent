@@ -3,6 +3,7 @@ import { store, nowIso } from '../../store'
 import { syncControls } from '../../native/bridge'
 import { track, EV } from '../../track'
 import { backendOnline, apiCall } from '../../backendClient'
+import { IS_DEV } from '../../data/config'
 
 
 function setCtrl(key: string, value: any) {
@@ -102,8 +103,8 @@ function toggleDay(d: number) {
       </div>
     </div>
 
-    <div class="p-card" style="border: 2px dashed #f3c969;">
-      <h3>🧪 演示模式（原型专用）</h3>
+    <div v-if="IS_DEV" class="p-card" style="border: 2px dashed #f3c969;">
+      <h3>🧪 演示模式（仅开发环境）</h3>
       <div class="field">
         <label>
           开启演示模式：时长限制缩短为 1/10、宵禁关闭
@@ -112,7 +113,7 @@ function toggleDay(d: number) {
             <span class="sw-track"></span>
           </label>
         </label>
-        <div class="hint-text">仅用于原型演示与验收测试；正式版本移除该开关，恢复 PRD §3.1 生产参数（单次 20′ / 日 40′ / 宵禁 07:00–21:00）。</div>
+        <div class="hint-text">仅用于开发联调与验收测试；正式构建中该开关与倍率逻辑均不存在（PRD §3.1 生产参数：单次 20′ / 日 40′ / 宵禁 07:00–21:00）。</div>
       </div>
     </div>
 

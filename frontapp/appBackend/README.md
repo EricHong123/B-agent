@@ -1,8 +1,15 @@
-# appBackend · 乐智乐学后端 API（原型版）
+# appBackend · 乐智乐学后端 API
 
-> 状态：v1（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
+> 状态：v1.0.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
 > 定位：**所有流程的服务端权威层**——星级/乐智币/徽章/配额门禁/会员/解锁码/管控/报告全部由服务端裁决；
 > 前端（`frontapp/src`）经 vite 代理 `/api` 调用本服务，后端离线时前端自动降级本地模拟（PRD §6.6 离线兜底）。
+
+## 环境模式（v1.0.0）
+
+| 模式 | 启动 | 行为差异 |
+| --- | --- | --- |
+| 沙箱（默认） | `node server.mjs` | 验证码恒 123456（联调）；内置演示解锁码 3 枚；购买为模拟支付 |
+| **正式** | `LEZHI_ENV=production node server.mjs` | 随机验证码**不回传**（日志留痕待接短信通道）；演示码失效（仅运营码）；购买返回 `503 payment_not_configured`（绝不发假会员） |
 
 ## 启动
 
@@ -10,6 +17,7 @@
 cd frontapp/appBackend
 node --experimental-strip-types scripts/export-content.mjs  # ① 从前端 src/data 导出内容源（改课题后需重跑）
 node server.mjs                                             # ② 默认 8787 端口；PORT=xxx 可改
+node scripts/gen-codes.mjs --count 100 --days 30 --channel 首发  # ③ 运营解锁码签发（→ data/codes.json，不入库）
 ```
 
 前端侧无需额外操作：`vite.config.ts` 已配 `proxy: { '/api': 'http://127.0.0.1:8787' }`，
@@ -36,8 +44,10 @@ appBackend/
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/healthz` | — | 健康检查（前端启动探测用，1.5s 超时） |
-| POST | `/api/auth/send-code` | — | 发送验证码（原型恒 123456；生产接短信商） |
-| POST | `/api/auth/verify` | — | 验证码校验 → 发 token（10 分钟有效窗口） |
+| POST | `/api/auth/send-code` | — | 发送验证码（沙箱恒 123456；正式随机码不回传，60s 频控；生产接短信商） |
+| POST | `/api/auth/verify` | — | 验证码校验（哈希比对/一次性/错 5 次作废）→ 发 token |
+| POST | `/api/auth/guardian` | ✓ | 设置监护密码（4–6 位，scrypt 加盐哈希；已设置 409） |
+| POST | `/api/parent/verify-pin` | ✓ | 监护密码校验（恒时比较；连错 5 次锁 10 分钟 423；未设置 409 fail-closed） |
 | GET | `/api/state` | ✓ | 全量权威状态（学习记录/会员/管控/乐智币/订单/ redeemedCodes…） |
 | GET | `/api/configs` | ✓ | 远程配置下发（星级阈值/币值/上限/免费额度/价格；Unity 蓝图 §7.3 契约） |
 | GET | `/api/content/units` | ✓ | 单元+课程列表（含锁定/星级/会员门禁开闭） |

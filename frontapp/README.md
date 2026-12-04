@@ -1,7 +1,11 @@
-# 乐智乐学 MVP 前端原型（frontapp/）
+# 乐智乐学前端（frontapp/）· v1.0.0
 
-面向 **3–12 岁儿童「专注力训练 × 知识启蒙」App「乐智乐学」** 的可运行前端原型，
+面向 **3–12 岁儿童「专注力训练 × 知识启蒙」App「乐智乐学」** 的可运行前端，
 实现 [`plans/lezhi-lelexue-mvp-prd.md`](../plans/lezhi-lelexue-mvp-prd.md) 的页面级规格（MVP：5–8 岁档）。
+
+> **v1.0.0 正式版**：演示凭证/演示模式/本地假支付/内置解锁码在正式构建（`npm run build`）中物理剔除；
+> 开发环境（`npm run dev`）保留沙箱联调便利。上线前置条件与长期运营缺口分析：
+> [`plans/lezhi-lelexue-production-readiness.md`](../plans/lezhi-lelexue-production-readiness.md)。
 
 > 技术选型说明（2026-12-04 评审结论）：**MVP 不使用 Unity 全栈**，采用「原生壳 + H5」路线；
 > Unity 仅在 M3+ 深度游戏化时以 UaaL 嵌入模块引入（复用 [`plans/unity-edu-gamification-blueprint.md`](../plans/unity-edu-gamification-blueprint.md)）。
@@ -86,14 +90,18 @@ iOS：`npx cap add ios`（需 macOS + Xcode）后同流程。
 
 Android 自适应图标（含 night 变体）已用小狐狸图标生成完毕（74 个资源）。
 
-## 演示入口（原型专用）
+## 开发环境联调凭证（仅 `npm run dev` + 沙箱后端有效）
 
 | 项 | 值 |
 | --- | --- |
-| 短信验证码 | `123456`（手机号任意 1 开头 11 位） |
-| 儿童端 → 家长端监护密码 | `1234` |
-| 演示模式 | 默认开启：时长限制 ×0.1、宵禁关闭；可在「家长端 → 管控设置」关闭 |
-| 重置数据 | 家长端 → 关于与合规 → 重置全部原型数据 |
+| 短信验证码 | 发送后见 Toast 提示（沙箱模式恒 `123456`；手机号任意 1 开头 11 位） |
+| 儿童端 → 家长端监护密码 | 注册时自设；老档案开发环境可用 `1234`（正式构建无任何默认密码） |
+| 演示模式 | 默认关闭；开发环境可在「家长端 → 管控设置」开启（时长 ×0.1、宵禁关闭，仅联调用） |
+| 重置数据 | 家长端 → 关于与合规 → 开发工具 → 重置全部本地数据 |
+| 解锁码演示 | 沙箱后端内置 `LEZHI-VIP-7D/30D/365D`；正式环境用 `scripts/gen-codes.mjs` 签发 |
+
+> 正式构建（`npm run build`）中以上旁路全部不存在：验证码走后端真实校验、监护密码服务端裁决、
+> 支付未接渠道时如实拒绝。上线检查单见 production-readiness 文档 §5 Runbook。
 
 ### 商业化演示路径（v0.9.2）
 

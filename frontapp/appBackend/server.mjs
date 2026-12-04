@@ -64,10 +64,24 @@ route('GET', '/api/healthz', (q, res) => json(res, 200, { ok: true, service: 'le
 route('POST', '/api/auth/send-code', (q, res, body) => {
   const phone = String(body.phone || '')
   if (!/^1\d{10}$/.test(phone)) return json(res, 400, { ok: false, reason: 'invalid_phone' })
-  // 原型：演示验证码恒定 123456（CONFIG.demoSmsCode）；生产接短信服务商
-  getDb().codes[phone] = { code: D.CONFIG.demoSmsCode, expiresAt: Date.now() + 10 * 60 * 1000 }
+  const db = getDb()
+  // 基础频控：同一手机号 60 秒内至多 1 条（生产再叠加图形验证码/IP 限流，见 README 加固清单）
+  const prev = db.codes[phone]
+  if (prev && prev.sentAt && Date.now() - prev.sentAt < 60 * 1000) {
+    return json(res, 429, { ok: false, reason: 'send_too_frequent' })
+  }
+  // 沙箱：固定验证码联调；正式：随机 6 位码——只存 scrypt 哈希，响应绝不携带验证码
+  const code = D.IS_PROD ? String(crypto.randomInt(100000, 1000000)) : D.CONFIG.demoSmsCode
+  const { salt, hash } = D.hashSecret(code)
+  db.codes[phone] = { salt, hash, expiresAt: Date.now() + 10 * 60 * 1000, sentAt: Date.now(), tries: 0 }
   saveDb()
-  json(res, 200, { ok: true, demo: true, hint: '原型环境验证码：' + D.CONFIG.demoSmsCode })
+  if (D.IS_PROD) {
+    // TODO(上线前)：接短信服务商（阿里云/腾讯云 SMS）真实下发 + 防轰炸。
+    // 通道未接入期间验证码仅落服务端日志（绝不回传客户端），供运维联调核对。
+    console.log(`[sms] ${phone} 验证码：${code}（10 分钟内有效；接入短信通道后此日志移除）`)
+    return json(res, 200, { ok: true, ttlSec: 600 })
+  }
+  json(res, 200, { ok: true, demo: true, hint: '沙箱环境验证码：' + code })
 }, { needAuth: false })
 
 route('POST', '/api/auth/verify', (q, res, body) => {
@@ -77,9 +91,17 @@ route('POST', '/api/auth/verify', (q, res, body) => {
   const db = getDb()
   const sent = db.codes[phone]
   const isNew = !db.users[phone]
-  if (code !== D.CONFIG.demoSmsCode && !(sent && sent.code === code && sent.expiresAt > Date.now())) {
+  if (!sent || sent.expiresAt < Date.now() || (sent.tries || 0) >= 5) {
+    return json(res, 401, { ok: false, reason: 'code_expired_or_locked' })
+  }
+  // 兼容旧版明文码条目（升级平滑）；新条目一律哈希恒时比较
+  const ok = sent.code ? sent.code === code : D.verifySecret(code, sent.salt, sent.hash)
+  if (!ok) {
+    sent.tries = (sent.tries || 0) + 1
+    saveDb()
     return json(res, 401, { ok: false, reason: 'bad_code' })
   }
+  delete db.codes[phone] // 一次性：验证通过即作废
   const user = getUser(phone)
   const token = crypto.randomBytes(24).toString('hex')
   db.sessions[token] = { phone, createdAt: nowIso() }
@@ -136,9 +158,23 @@ route('POST', '/api/assessment', (q, res, body, doc) => {
   json(res, 200, D.enrollAssessment(doc, body || {}))
 })
 
+/* ==== 监护密码（服务端裁决；连续错 5 次锁 10 分钟） ==== */
+route('POST', '/api/auth/guardian', (q, res, body, doc) => {
+  const r = D.setGuardianPin(doc, body.pin)
+  if (!r.ok) return json(res, r.reason === 'pin_already_set' ? 409 : 400, r)
+  json(res, 200, r)
+})
+
+route('POST', '/api/parent/verify-pin', (q, res, body, doc) => {
+  const r = D.verifyGuardianPin(doc, body.pin)
+  if (r.ok) return json(res, 200, { ok: true })
+  json(res, r.reason === 'locked' ? 423 : r.reason === 'pin_not_set' ? 409 : 401, r)
+})
+
 /* ==== 商业化 ==== */
 route('POST', '/api/membership/purchase', (q, res, body, doc) => {
   const r = D.purchase(doc, String(body.plan || ''))
+  if (!r.ok && r.reason === 'payment_not_configured') return json(res, 503, r)
   json(res, r.ok ? 200 : 400, r)
 })
 

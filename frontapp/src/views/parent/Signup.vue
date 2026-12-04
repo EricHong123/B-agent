@@ -3,8 +3,8 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, nowIso, toast } from '../../store'
 import { createSession } from '../../api'
-import { ensureAccount } from '../../backendClient'
-import { CONFIG } from '../../data/config'
+import { apiCall, saveBackendToken, backendOnline, getBackendToken } from '../../backendClient'
+import { CONFIG, IS_DEV } from '../../data/config'
 import { track, EV } from '../../track'
 
 const router = useRouter()
@@ -12,20 +12,64 @@ const phone = ref('')
 const code = ref('')
 const gName = ref('')
 const gId = ref('')
+const gPin = ref('')
+const gPin2 = ref('')
 const agreePrivacy = ref(false)
 const agreeChild = ref(false)
 const showAgreement = ref<'' | 'privacy' | 'child'>('')
 const busy = ref(false)
+const sending = ref(false)
+const cooldown = ref(0)
 
 function maskName(n: string) { return n ? n[0] + '**' : '' }
 function maskId(id: string) { return id && id.length >= 4 ? '**********' + id.slice(-4) : '' }
 
+// 真实发送验证码（后端权威）：开发环境提示沙箱码，正式环境仅提示「已发送」
+async function sendCode() {
+  if (!/^1\d{10}$/.test(phone.value)) { toast('请输入正确的 11 位手机号'); return }
+  if (cooldown.value > 0 || sending.value) return
+  sending.value = true
+  const r = await apiCall('/auth/send-code', { method: 'POST', body: { phone: phone.value } })
+  sending.value = false
+  if (r.ok) {
+    toast(IS_DEV && r.data?.hint ? r.data.hint : '验证码已发送，请注意查收（10 分钟内有效）')
+    cooldown.value = 60
+    const t = window.setInterval(() => { cooldown.value -= 1; if (cooldown.value <= 0) window.clearInterval(t) }, 1000)
+  } else if (r.status === 429) {
+    toast('发送过于频繁，请稍后再试')
+  } else {
+    toast('验证码发送失败，请稍后重试')
+  }
+}
+
 async function submit() {
   if (!/^1\d{10}$/.test(phone.value)) { toast('请输入正确的 11 位手机号'); return }
-  if (code.value !== CONFIG.demoSmsCode) { toast(`原型验证码：${CONFIG.demoSmsCode}`); return }
-  if (!gName.value.trim() || gId.value.trim().length < 6) { toast('请填写监护人实名信息（原型接受任意输入）'); return }
+  if (!code.value.trim()) { toast('请输入短信验证码'); return }
+  if (!gName.value.trim() || gId.value.trim().length < 6) { toast('请填写监护人真实姓名与证件号（脱敏存储）'); return }
+  if (!/^\d{4,6}$/.test(gPin.value)) { toast('监护密码须为 4–6 位数字（用于家长专区验证）'); return }
+  if (gPin.value !== gPin2.value) { toast('两次输入的监护密码不一致'); return }
   if (!agreePrivacy.value || !agreeChild.value) { toast('请阅读并勾选两份协议'); return }
   busy.value = true
+
+  // 账号与监护密码：后端权威；仅开发环境允许后端不可达时本地降级注册
+  let accountOk = false
+  if (getBackendToken() || backendOnline()) {
+    const v = await apiCall('/auth/verify', { method: 'POST', body: { phone: phone.value, code: code.value.trim() } })
+    if (v.ok && v.data?.token) {
+      saveBackendToken(v.data.token, phone.value)
+      // 注册监护密码（服务端 scrypt 哈希存储；已设置过则忽略）
+      await apiCall('/auth/guardian', { method: 'POST', body: { pin: gPin.value } })
+      accountOk = true
+    }
+  } else if (IS_DEV) {
+    accountOk = true
+  }
+  if (!accountOk) {
+    busy.value = false
+    toast(v_hint())
+    return
+  }
+
   await createSession(phone.value)
   store.guardian = {
     phone: phone.value,
@@ -33,13 +77,15 @@ async function submit() {
     idMasked: maskId(gId.value.trim()),
     consent: { privacyVer: CONFIG.agreements.privacyVer, childVer: CONFIG.agreements.childVer, signedAt: nowIso() }
   }
-  // 监护人建档成功后静默创建后端账号（在线时后续所有流程经 appBackend 权威裁决）
-  void ensureAccount(phone.value)
   busy.value = false
   // 无 PII：只记录步骤与结果，不记录手机号/姓名/证件号
   track(EV.onboardStep, { step: 'signup_done', result: 'ok', privacyVer: CONFIG.agreements.privacyVer })
   toast('注册完成，监护人同意已留痕')
   router.push('/parent/profile')
+}
+
+function v_hint() {
+  return backendOnline() ? '验证码不正确或已过期，请重新获取' : '当前无法连接服务，请稍后重试'
 }
 </script>
 
@@ -55,9 +101,11 @@ async function submit() {
         <label>短信验证码</label>
         <div style="display: flex; gap: 8px;">
           <input v-model="code" class="input" inputmode="numeric" maxlength="6" placeholder="6 位验证码">
-          <button class="btn btn-ghost" @click="toast(`原型环境：验证码为 ${CONFIG.demoSmsCode}`)">获取验证码</button>
+          <button class="btn btn-ghost" :disabled="sending || cooldown > 0" @click="sendCode">
+            {{ cooldown > 0 ? `${cooldown}s 后重发` : (sending ? '发送中…' : '获取验证码') }}
+          </button>
         </div>
-        <div class="hint-text">原型演示：验证码 {{ CONFIG.demoSmsCode }}；手机号填任意 1 开头的 11 位数字即可</div>
+        <div v-if="IS_DEV" class="hint-text">开发环境：验证码见 Toast 提示（沙箱模式）</div>
       </div>
     </div>
 
@@ -71,9 +119,18 @@ async function submit() {
         <label>监护人证件号</label>
         <input v-model="gId" class="input" maxlength="20" placeholder="请输入证件号">
         <div class="hint-text">
-          按「后台实名、前台自愿」原则（八部门教育 App 意见）：原型仅存储脱敏信息
-          （示例：{{ maskName('王小明') }} / **********1234），正式实现将接入合规实名核验服务。
+          按「后台实名、前台自愿」原则（八部门教育 App 意见）：仅存储脱敏信息
+          （示例：{{ maskName('王小明') }} / **********1234）。
         </div>
+      </div>
+      <div class="field">
+        <label>设置监护密码（4–6 位数字）</label>
+        <input v-model="gPin" class="input" inputmode="numeric" maxlength="6" placeholder="儿童端进入家长专区需验证此密码">
+      </div>
+      <div class="field">
+        <label>确认监护密码</label>
+        <input v-model="gPin2" class="input" inputmode="numeric" maxlength="6" placeholder="再次输入">
+        <div class="hint-text">密码经加密存储于服务端；连续输错 5 次将锁定 10 分钟。忘记请通过手机号验证重置。</div>
       </div>
     </div>
 
@@ -106,15 +163,15 @@ async function submit() {
             1. 我们收集：监护人手机号与实名信息（脱敏存储）、儿童昵称与年龄段、学习与训练行为数据。<br>
             2. 我们不收集：儿童真实姓名、出生日期、照片、精确位置、通讯录、生物识别信息。<br>
             3. 数据用途：仅用于学习服务与学情报告，不用于共享给第三方营销。<br>
-            4. 监护人权利：随时查阅、更正、导出、删除（数据与隐私中心）。<br>
-            5. 本原型环境：所有数据仅保存在您的设备本地（localStorage），不上传任何服务器。
+            4. 监护人权利：随时查阅、更正、导出、删除（数据与隐私中心）；删除申请 15 个工作日内执行完毕。<br>
+            5. 数据存储于中华人民共和国境内的服务服务器，传输全程加密。
           </template>
           <template v-else>
             1. 处理儿童个人信息遵循合法、正当、必要、诚信原则，并已取得监护人同意。<br>
             2. 最小化收集：仅昵称与年龄段，用于分龄内容与训练推荐。<br>
             3. 不基于儿童画像进行商业推送；儿童端无任何广告。<br>
             4. 监护人可随时撤回同意；撤回后停止处理并引导删除数据。<br>
-            5. 本原型环境：所有数据仅保存在您的设备本地。
+            5. 儿童数据仅存于服务端并与监护人账号绑定，不向任何第三方提供。
           </template>
         </div>
         <button class="btn btn-primary" style="width: 100%; margin-top: 12px;" @click="showAgreement = ''">我已知悉</button>

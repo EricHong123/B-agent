@@ -72,6 +72,15 @@ function goNextStep() {
   router.replace(i >= 0 ? steps.value[i].path : steps.value[0].path)
 }
 function retake() {
+  // 测评有效性 30 天（PRD §5.3 C06）：避免频繁重测刷低基线获取不当推荐
+  const doneAt = store.assessment?.doneAt
+  if (doneAt) {
+    const days = Math.floor((Date.now() - new Date(doneAt).getTime()) / 86400000)
+    if (days < 30) {
+      toast(`测评结果 30 天内有效，还可 ${30 - days} 天重新测评`)
+      return
+    }
+  }
   store.assessment = null
   store.assessmentProgress = []
   router.replace(steps.value[0].path)
@@ -94,7 +103,7 @@ function retake() {
       </p>
       <div class="note-card">测评没有对错，也不会给你打分或排名——它只是帮助找到适合自己的练习起点（PRD §6.1 儿童心理安全设计）。</div>
       <button class="btn btn-primary btn-big" @click="router.replace('/kid/map')">开始学习之旅 🚀</button>
-      <button class="btn btn-ghost btn-big" style="margin-top: 10px;" @click="retake">重新测评（演示用，正式版间隔 ≥30 天）</button>
+      <button class="btn btn-ghost btn-big" style="margin-top: 10px;" @click="retake">重新测评（30 天后可再次测评）</button>
     </div>
 
     <!-- 未完成：步骤引导 -->

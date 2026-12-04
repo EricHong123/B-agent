@@ -98,7 +98,7 @@ function defaultControls(): Controls {
     curfewEnd: '21:00',
     autoUpgrade: true,
     weeklyDays: [1, 2, 3, 4, 5],
-    demoMode: true
+    demoMode: false
   }
 }
 
@@ -160,6 +160,9 @@ function load(): AppState {
 }
 
 export const store = reactive<AppState>(load())
+
+// 正式构建：演示模式强制关闭（×0.1 时长、宵禁豁免等旁路一律不成立，PRD §3.1 红线）
+if (!import.meta.env.DEV && store.controls.demoMode) store.controls.demoMode = false
 
 let saveTimer: number | null = null
 watch(

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, resetPrototype, toast } from '../../store'
-import { CONFIG } from '../../data/config'
+import { CONFIG, IS_DEV } from '../../data/config'
 
 const router = useRouter()
 const showAgreement = ref<'' | 'user' | 'privacy' | 'child'>('')
@@ -20,7 +20,7 @@ function doReset() {
   <div class="p-wrap">
     <div class="p-card">
       <h3>产品信息</h3>
-      <div class="set-row"><span>产品</span><b>{{ CONFIG.productName }}（MVP 原型）</b></div>
+      <div class="set-row"><span>产品</span><b>{{ CONFIG.productName }}</b></div>
       <div class="set-row"><span>版本</span><b>{{ CONFIG.version }}</b></div>
       <div class="set-row"><span>适龄提示</span><b style="font-size: 12px;">5–8 岁（MVP 档位）</b></div>
     </div>
@@ -30,7 +30,7 @@ function doReset() {
       <div class="set-row"><span>教育 App 备案</span><b style="font-size: 12px;">{{ CONFIG.filing.eduRecord }}</b></div>
       <div class="set-row"><span>ICP 备案</span><b style="font-size: 12px;">{{ CONFIG.filing.icp }}</b></div>
       <div class="set-row"><span>等级保护</span><b style="font-size: 12px;">{{ CONFIG.filing.levelProtection }}</b></div>
-      <div class="note-card">按《北京市教育移动互联网应用程序备案实施细则》等要求，备案信息在 App 内公示；正式上线前替换为真实编号。</div>
+      <div class="note-card">按《教育移动互联网应用程序备案管理办法》及地方实施细则要求，备案信息在 App 内公示。</div>
     </div>
 
     <div class="p-card">
@@ -47,7 +47,7 @@ function doReset() {
       </div>
     </div>
 
-    <div class="p-card">
+    <div v-if="CONFIG.sdkList.length" class="p-card">
       <h3>第三方 SDK 清单</h3>
       <div v-for="s in CONFIG.sdkList" :key="s.name" class="set-row">
         <span>{{ s.name }}</span>
@@ -57,12 +57,12 @@ function doReset() {
 
     <div class="p-card">
       <h3>客服与反馈</h3>
-      <div class="hint-text">原型环境未接入客服系统；正式版提供微信客服 + 电话（工作日 9:00–21:00），退款与投诉按渠道规则处理。</div>
+      <div class="hint-text">客服通道（微信客服 + 电话，工作日 9:00–21:00）接入中；退款与投诉按渠道规则处理。</div>
     </div>
 
-    <div class="p-card" style="border: 2px dashed #f3c969;">
-      <h3>🧪 原型工具</h3>
-      <button class="btn btn-danger" style="width: 100%;" @click="showReset = true">重置全部原型数据（回到首次启动）</button>
+    <div v-if="IS_DEV" class="p-card" style="border: 2px dashed #f3c969;">
+      <h3>🧪 开发工具（仅开发环境）</h3>
+      <button class="btn btn-danger" style="width: 100%;" @click="showReset = true">重置全部本地数据（回到首次启动）</button>
     </div>
 
     <div v-if="showAgreement" class="modal-mask" @click.self="showAgreement = ''">
@@ -75,7 +75,7 @@ function doReset() {
             1. 本产品为儿童教育应用，由监护人注册、同意并付费使用。<br>
             2. 会员订阅自动续费规则见「订阅与账单」页显著提示。<br>
             3. 虚拟道具（乐智币/装扮）无现金价值，不可交易、不可提现。<br>
-            4. 本原型环境所有数据仅存于本地设备，不上传服务器。
+            4. 数据存储于中华人民共和国境内的服务服务器，传输全程加密；本地仅保留离线缓存。
           </template>
           <template v-else-if="showAgreement === 'privacy'">
             1. 收集范围：监护人手机号与实名信息（脱敏）、儿童昵称与年龄段、学习行为数据。<br>

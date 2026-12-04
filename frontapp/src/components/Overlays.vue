@@ -18,8 +18,8 @@ const lockInfo = computed(() => {
         emoji: '😴',
         title: '今天的时间用完啦',
         desc: '每天坚持学习很棒，但也要注意休息哦，我们明天见！',
-        btn: store.controls.demoMode ? '演示：重置今日时长' : '明天见',
-        action: store.controls.demoMode ? demoResetToday : null
+      btn: store.controls.demoMode && import.meta.env.DEV ? '演示：重置今日时长' : '明天见',
+      action: store.controls.demoMode && import.meta.env.DEV ? demoResetToday : null
       }
     case 'curfew':
       return {

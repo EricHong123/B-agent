@@ -1,20 +1,27 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { store } from '../../store'
-import { CONFIG } from '../../data/config'
+import { store, toast } from '../../store'
+import { CONFIG, IS_DEV } from '../../data/config'
+import { verifyParentPin } from '../../backendClient'
 import KidNav from '../../components/KidNav.vue'
 
 const router = useRouter()
 const showPin = ref(false)
 const pin = ref('')
 const pinErr = ref(false)
+const checking = ref(false)
 
-function checkPin() {
-  if (pin.value === CONFIG.demoPin) {
+async function checkPin() {
+  if (checking.value) return
+  checking.value = true
+  const r = await verifyParentPin(pin.value)
+  checking.value = false
+  if (r.ok) {
     showPin.value = false
     router.push('/parent/home')
   } else {
+    toast(r.reason === 'locked' ? '错误次数过多，请稍后再试' : r.reason === 'offline' ? '暂时无法连接服务验证密码' : '监护密码不正确')
     pinErr.value = true
     window.setTimeout(() => { pinErr.value = false; pin.value = '' }, 700)
   }
@@ -34,7 +41,7 @@ function checkPin() {
         <label class="switch"><input v-model="store.settings.voice" type="checkbox"><span class="sw-track"></span></label>
       </div>
       <div class="set-row">
-        <span>🎵 背景音乐 <span class="hint-text">（示例：原型未实装）</span></span>
+        <span>🎵 背景音乐 <span class="hint-text">（即将上线）</span></span>
         <label class="switch"><input v-model="store.settings.music" type="checkbox" disabled><span class="sw-track"></span></label>
       </div>
     </div>
@@ -63,18 +70,18 @@ function checkPin() {
     <div v-if="showPin" class="modal-mask" @click.self="showPin = false">
       <div class="modal-card" style="text-align: center;">
         <h3>家长验证</h3>
-        <p class="hint-text">请输入监护密码（原型演示密码：{{ CONFIG.demoPin }}）</p>
+        <p class="hint-text">请输入监护密码<template v-if="IS_DEV">（开发环境演示密码：1234）</template></p>
         <input
           v-model="pin"
           class="input"
           :class="{ shake: pinErr }"
           type="password"
           inputmode="numeric"
-          maxlength="8"
+          maxlength="6"
           placeholder="监护密码"
           style="text-align: center; font-size: 22px; letter-spacing: 10px;"
         >
-        <button class="btn btn-primary btn-big" style="margin-top: 12px;" @click="checkPin">确认</button>
+        <button class="btn btn-primary btn-big" style="margin-top: 12px;" :disabled="checking" @click="checkPin">{{ checking ? '验证中…' : '确认' }}</button>
       </div>
     </div>
 

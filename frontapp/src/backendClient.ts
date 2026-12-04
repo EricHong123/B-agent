@@ -20,6 +20,11 @@ export function getBackendToken(): string | null {
   return readToken()?.token ?? null
 }
 
+/** 保存后端会话 token（注册流程验证码校验通过后调用） */
+export function saveBackendToken(token: string, phone: string): void {
+  try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, phone } as TokenDoc)) } catch { /* noop */ }
+}
+
 export function clearBackendToken(): void {
   try { localStorage.removeItem(TOKEN_KEY) } catch { /* noop */ }
 }
@@ -70,17 +75,30 @@ export async function apiCall(path: string, opts: { method?: string; body?: unkn
   }
 }
 
-/** 确保后端账号存在：演示验证码与前端一致（CONFIG.demoSmsCode）；失败静默，调用方降级 */
+/** 确保后端账号存在：已有 token 直接复用；
+ *  仅开发环境允许用沙箱验证码静默建档（联调便利）；正式环境必须走完整注册流程（真实短信验证），此处一律拒绝。 */
 export async function ensureAccount(phone: string): Promise<boolean> {
   const exist = readToken()
   if (exist && exist.phone === phone && exist.token) return true
+  if (!import.meta.env.DEV) return false
   if (!(await probeBackend())) return false
   const s = await apiCall('/auth/send-code', { method: 'POST', body: { phone } })
   if (!s.ok) return false
   const v = await apiCall('/auth/verify', { method: 'POST', body: { phone, code: CONFIG.demoSmsCode } })
   if (v.ok && v.data && v.data.token) {
-    try { localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: v.data.token, phone } as TokenDoc)) } catch { /* noop */ }
+    saveBackendToken(v.data.token, phone)
     return true
   }
   return false
+}
+
+/** 监护密码校验（服务端裁决，PRD §3.1 儿童端零绕过）：
+ *  在线 → 后端验证（含错 5 次锁定）；离线 → 仅开发环境放行演示密码，正式构建 fail-closed。 */
+export async function verifyParentPin(pin: string): Promise<{ ok: boolean; reason?: string; retryInSec?: number }> {
+  if (getBackendToken()) {
+    const r = await apiCall('/parent/verify-pin', { method: 'POST', body: { pin } })
+    if (r.status !== 0) return r.ok ? { ok: true } : { ok: false, reason: r.data?.reason || 'verify_failed', retryInSec: r.data?.retryInSec }
+  }
+  if (import.meta.env.DEV && pin === CONFIG.demoPin) return { ok: true }
+  return { ok: false, reason: 'offline' }
 }

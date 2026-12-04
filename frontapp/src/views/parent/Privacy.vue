@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, resetPrototype, toast, nowIso } from '../../store'
+import { IS_DEV } from '../../data/config'
 
 const router = useRouter()
 const showJson = ref(false)
@@ -118,7 +119,7 @@ const coolingDays = computed(() => {
       <div v-if="store.deleteRequest" class="note-card" style="margin-top: 10px;">
         删除请求处理中：冷静期剩余 {{ coolingDays }} 天（{{ store.deleteRequest.executeAt.slice(0, 10) }} 执行）。
         <button class="link-btn" @click="cancelDelete">撤销请求</button>
-        <button class="link-btn" @click="executeDelete">演示：立即执行删除（正式版为冷静期后自动执行）</button>
+        <button v-if="IS_DEV" class="link-btn" @click="executeDelete">开发环境：立即执行删除</button>
       </div>
       <div class="hint-text" style="margin-top: 8px;">处理时限承诺：≤ 15 个工作日；拒绝请求将书面说明理由。</div>
     </div>

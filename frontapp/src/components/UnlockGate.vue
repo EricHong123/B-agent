@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // 儿童端「会员门」：付费内容 / 免费额度用尽时弹出。
-// 转化路径：儿童 → [我是爸爸妈妈] → 监护密码（原型 1234）→ 家长订阅页。
+// 转化路径：儿童 → [我是爸爸妈妈] → 监护密码（服务端裁决）→ 家长订阅页。
 // 红线合规：儿童端不出现任何价格/支付动作，支付只发生在家长端（PRD §3.3）。
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CONFIG } from '../data/config'
+import { IS_DEV } from '../data/config'
+import { verifyParentPin } from '../backendClient'
 import { track, EV } from '../track'
 
 const props = defineProps<{ show: boolean; reason: 'member' | 'daily' }>()
@@ -14,25 +15,39 @@ const router = useRouter()
 const pinMode = ref(false)
 const pin = ref('')
 const pinErr = ref(false)
+const checking = ref(false)
+const errText = ref('')
 
 // 曝光埋点由各调用方上报（带 surface 上下文），此处只负责重置内部状态
 watch(() => props.show, (v) => {
   if (v) {
     pinMode.value = false
     pin.value = ''
+    errText.value = ''
   }
 })
 
-function checkPin() {
-  if (pin.value === CONFIG.demoPin) {
+async function checkPin() {
+  if (checking.value) return
+  checking.value = true
+  const r = await verifyParentPin(pin.value)
+  checking.value = false
+  if (r.ok) {
     track(EV.gatePin, { result: 'ok', reason: props.reason })
     emit('close')
     router.push('/parent/subscription')
-  } else {
-    track(EV.gatePin, { result: 'fail', reason: props.reason })
-    pinErr.value = true
-    window.setTimeout(() => { pinErr.value = false; pin.value = '' }, 700)
+    return
   }
+  track(EV.gatePin, { result: 'fail', reason: props.reason })
+  errText.value = r.reason === 'locked'
+    ? `错误次数过多，请 ${Math.ceil((r.retryInSec || 600) / 60)} 分钟后再试`
+    : r.reason === 'offline'
+      ? '暂时无法连接服务验证密码，请检查网络'
+      : r.reason === 'pin_not_set'
+        ? '尚未设置监护密码，请家长重新注册'
+        : '监护密码不正确'
+  pinErr.value = true
+  window.setTimeout(() => { pinErr.value = false; pin.value = '' }, 900)
 }
 </script>
 
@@ -58,17 +73,21 @@ function checkPin() {
         <button class="btn btn-ghost btn-big" @click="emit('close')">先不用了</button>
       </template>
       <template v-else>
-        <p class="hint-text" style="margin: 10px 0 6px;">请输入监护密码（原型演示密码：{{ CONFIG.demoPin }}）</p>
+        <p class="hint-text" style="margin: 10px 0 6px;">
+          请输入监护密码<template v-if="IS_DEV">（开发环境演示密码：1234）</template>
+        </p>
         <input
           v-model="pin"
           class="gate-pin-input" :class="{ shake: pinErr }"
-          type="password" inputmode="numeric" maxlength="4"
+          type="password" inputmode="numeric" maxlength="6"
           placeholder="••••"
+          :disabled="checking"
           @keyup.enter="checkPin"
         />
+        <p v-if="errText" class="hint-text" style="color: #e05555; margin: 6px 0 0;">{{ errText }}</p>
         <div style="display: flex; gap: 10px; margin-top: 12px;">
           <button class="btn btn-ghost" style="flex: 1;" @click="emit('close')">取消</button>
-          <button class="btn btn-primary" style="flex: 1;" @click="checkPin">确认</button>
+          <button class="btn btn-primary" style="flex: 1;" :disabled="checking" @click="checkPin">{{ checking ? '验证中…' : '确认' }}</button>
         </div>
       </template>
     </div>

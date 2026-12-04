@@ -20,7 +20,8 @@ let timer: number | null = null
 
 function limits() {
   const c = store.controls
-  const k = c.demoMode ? 0.1 : 1
+  // 演示倍率仅开发环境生效（正式构建 demoMode 已被 store 强制为 false，双保险）
+  const k = c.demoMode && import.meta.env.DEV ? 0.1 : 1
   return {
     session: Math.max(30, c.sessionLimitMin * 60 * k),
     day: Math.max(60, c.dailyLimitMin * 60 * k),
@@ -30,7 +31,8 @@ function limits() {
 
 function inCurfew(): boolean {
   const c = store.controls
-  if (!c.curfewEnabled || c.demoMode) return false
+  if (!c.curfewEnabled) return false
+  if (c.demoMode && import.meta.env.DEV) return false
   const now = new Date()
   const hm = now.getHours() * 60 + now.getMinutes()
   const [sh, sm] = c.curfewStart.split(':').map(Number)
@@ -57,7 +59,7 @@ function tick(): void {
     guard.lock = 'session'
   } else if (!guard.eyeCare && eyeSec >= L.eye) {
     guard.eyeCare = true
-    guard.eyeCountdown = store.controls.demoMode ? 5 : 20
+    guard.eyeCountdown = store.controls.demoMode && import.meta.env.DEV ? 5 : 20
     track(EV.timeLimitHit, { type: 'eye_care' })
   }
   if (!prevLock && guard.lock) track(EV.timeLimitHit, { type: guard.lock })

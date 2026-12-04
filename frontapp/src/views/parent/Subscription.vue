@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { store, uid, nowIso, toast } from '../../store'
-import { CONFIG } from '../../data/config'
-import { REDEEM_CODES, normalizeCode } from '../../data/codes'
+import { CONFIG, IS_DEV } from '../../data/config'
 import { isNative, iapAvailable, iapProducts, iapPurchase } from '../../native/bridge'
 import { backendOnline, apiCall } from '../../backendClient'
 import { track, EV } from '../../track'
@@ -54,15 +53,19 @@ async function confirmPay() {
 
   if (isNative) {
     // 原生通道：Google Play Billing。
-    // ⚠️ 生产环境须由服务端验证 purchaseToken 后再发放权益（plugins/iap 类头 TODO），
-    // 原型阶段直接在客户端开通以便演示闭环。
+    // ⚠️ 正式环境：客户端不直接发放权益——purchaseToken 上报服务端验签（RTDN/采购验证）后生效，
+    //    验签接口接入前仅开发环境本地开通以便联调（见 production-readiness 文档 M1 项）。
     toast('正在连接 Google Play 计费…')
     await iapProducts([PLAN_SKU[plan.id]])
     const res = await iapPurchase(PLAN_SKU[plan.id])
     track(EV.payResult, { plan: plan.id, channel: 'play_billing', status: res.status })
     if (res.status === 'purchased') {
-      grantMembership(plan, 'Play 购买成功（待服务端验签）')
-      toast('会员已开通（正式版将改为服务端验签后发放）')
+      if (IS_DEV) {
+        grantMembership(plan, 'Play 购买成功（待服务端验签）')
+        toast('会员已开通（开发环境本地发放；正式版为服务端验签后生效）')
+      } else {
+        toast('支付完成，会员权益将在服务端确认后生效（通常数分钟内）')
+      }
     } else if (res.status === 'pending') {
       grantMembership(plan, '支付处理中（Play）')
       toast('支付处理中，完成后会员生效')
@@ -74,23 +77,32 @@ async function confirmPay() {
     return
   }
 
-  // 浏览器原型：后端在线时走服务端模拟支付（会员/订单以服务端为权威）
+  // 后端支付通道：沙箱环境为模拟支付；正式环境未接支付渠道时服务端拒绝（503），前端如实提示
   if (backendOnline()) {
     const r = await apiCall('/membership/purchase', { method: 'POST', body: { plan: plan.id } })
     if (r.ok && r.data && r.data.ok) {
       store.membership = r.data.membership
       store.orders.unshift(r.data.order)
-      track(EV.payResult, { plan: plan.id, channel: 'backend_simulated', status: 'purchased' })
+      track(EV.payResult, { plan: plan.id, channel: 'backend', status: 'purchased' })
       showPay.value = null
-      toast('会员已开通（服务端模拟支付，不产生真实扣款）')
+      toast(IS_DEV ? '会员已开通（沙箱模拟支付，不产生真实扣款）' : '会员已开通')
+      return
+    }
+    if (r.status === 503) {
+      track(EV.payResult, { plan: plan.id, channel: 'backend', status: 'channel_unavailable' })
+      toast('支付渠道尚未开通，敬请期待')
       return
     }
   }
-  // 兜底：本地模拟支付（后端离线）
+  // 兜底本地模拟支付：仅开发环境（正式构建绝不本地发放权益）
+  if (!IS_DEV) {
+    toast('暂时无法完成支付，请稍后重试')
+    return
+  }
   await new Promise((r) => setTimeout(r, 600))
   track(EV.payResult, { plan: plan.id, channel: 'simulated', status: 'purchased' })
   grantMembership(plan, '支付成功（模拟）')
-  toast('会员已开通（原型模拟支付，不产生真实扣款）')
+  toast('会员已开通（沙箱模拟支付，不产生真实扣款）')
 }
 
 function cancelRenew() {
@@ -105,63 +117,38 @@ function cancelRenew() {
 }
 
 /**
- * 解锁码兑换（PRD §6.3 / v0.9.3）：
- * - 每码每档案限用一次（store.redeemedCodes 去重）；
- * - 会员未过期 → 在现有到期日上叠加天数（保留原套餐与自动续费状态）；
- * - 非会员/已过期 → 从今日起算，不产生自动续费；
- * - 兑换码不进支付通道，订单记录以 ¥0 入账便于家长对账。
- * 原型内置演示码；正式版由服务端签发验证（data/codes.ts 头注）。
+ * 解锁码兑换（PRD §6.3 / v0.9.3；v1.0.0 起服务端唯一权威）：
+ * - 码源与校验全在服务端（运营签发 data/codes.json，scripts/gen-codes.mjs）；
+ * - 每码每档案限用一次；会员未过期 → 叠加天数；兑换不走支付通道，¥0 订单入账便于对账；
+ * - 客户端不再内置任何演示码/本地校验路径（防篡改、防离线伪造），兑换必须联网。
  */
 async function redeem() {
-  const code = normalizeCode(redeemInput.value)
+  const code = redeemInput.value.trim()
   if (!code) {
     toast('请输入解锁码')
     return
   }
-  // 后端在线：解锁码由服务端唯一权威校验（每码每档案限用一次，防改本地存储重复使用）
-  if (backendOnline()) {
-    const r = await apiCall('/membership/redeem', { method: 'POST', body: { code } })
-    if (r.ok || r.status === 422) {
-      const res = r.data
-      if (res && res.ok) {
-        store.membership = res.membership
-        store.orders.unshift(res.order)
-        if (!store.redeemedCodes.includes(code)) store.redeemedCodes.push(code)
-        track(EV.redeemCode, { result: 'ok', days: res.days })
-        toast(`🎉 兑换成功 · 会员已延长 ${res.days} 天`)
-        redeemInput.value = ''
-        return
-      }
-      track(EV.redeemCode, { result: res && res.reason === 'used' ? 'used' : 'invalid' })
-      toast(res && res.reason === 'used' ? '该解锁码已被使用过啦' : '解锁码不正确，请核对后重新输入')
+  if (!backendOnline()) {
+    toast('兑换需要联网，请检查网络后重试')
+    return
+  }
+  const r = await apiCall('/membership/redeem', { method: 'POST', body: { code } })
+  if (r.ok || r.status === 422) {
+    const res = r.data
+    if (res && res.ok) {
+      store.membership = res.membership
+      store.orders.unshift(res.order)
+      if (!store.redeemedCodes.includes(code)) store.redeemedCodes.push(code)
+      track(EV.redeemCode, { result: 'ok', days: res.days })
+      toast(`🎉 兑换成功 · 会员已延长 ${res.days} 天`)
+      redeemInput.value = ''
       return
     }
-  }
-  // 兜底：本地校验（后端离线时）
-  const def = REDEEM_CODES.find((c) => normalizeCode(c.code) === code)
-  if (!def) {
-    track(EV.redeemCode, { result: 'invalid' })
-    toast('解锁码不正确，请核对后重新输入')
+    track(EV.redeemCode, { result: res && res.reason === 'used' ? 'used' : 'invalid' })
+    toast(res && res.reason === 'used' ? '该解锁码已被使用过啦' : '解锁码不正确，请核对后重新输入')
     return
   }
-  if (store.redeemedCodes.includes(code)) {
-    track(EV.redeemCode, { result: 'used' })
-    toast('该解锁码已被使用过啦')
-    return
-  }
-  const wasMember = isMember.value
-  const base = wasMember ? new Date(store.membership!.expiresAt) : new Date()
-  base.setDate(base.getDate() + def.days)
-  store.redeemedCodes.push(code)
-  store.membership = {
-    plan: wasMember ? store.membership!.plan : `redeem-${def.days}d`,
-    expiresAt: base.toISOString(),
-    autoRenew: wasMember ? store.membership!.autoRenew : false
-  }
-  store.orders.unshift({ id: uid(), plan: `解锁码兑换 +${def.days} 天`, amount: 0, ts: nowIso(), status: '兑换成功' })
-  track(EV.redeemCode, { result: 'ok', days: def.days })
-  toast(`🎉 兑换成功 · 会员已延长 ${def.days} 天`)
-  redeemInput.value = ''
+  toast(r.status === 0 ? '暂时无法连接服务，请稍后重试' : '兑换失败，请稍后重试')
 }
 </script>
 
@@ -217,7 +204,7 @@ async function redeem() {
       </div>
       <p class="hint-text" style="margin-top: 8px;">
         解锁码发放会员天数，与现有会员时长叠加；每码限使用一次。
-        演示码：<b>LEZHI-VIP-7D</b> / <b>LEZHI-VIP-30D</b> / <b>LEZHI-VIP-365D</b>（正式版由服务端签发，此处仅原型展示）。
+        <template v-if="IS_DEV">开发环境演示码：<b>LEZHI-VIP-7D</b> / <b>LEZHI-VIP-30D</b> / <b>LEZHI-VIP-365D</b>。</template>
       </p>
     </div>
 
@@ -261,7 +248,7 @@ async function redeem() {
       <div class="modal-card" style="text-align: center;">
         <h3>确认开通「{{ showPay.name }}」？</h3>
         <p class="hint-text">价格 ¥{{ showPay.price }} / {{ showPay.days }} 天 · 到期自动续费（可随时取消）</p>
-        <div class="note-card" style="text-align: left;">原型环境：点击确认即模拟支付成功，不产生真实扣款。正式实现接入 iOS IAP / 安卓渠道支付，仅在家长账号内操作。</div>
+        <div class="note-card" style="text-align: left;"><template v-if="IS_DEV">开发环境：点击确认即沙箱模拟支付成功，不产生真实扣款。</template><template v-else>订阅将通过应用商店（iOS IAP / Google Play）扣费，自动续费可随时在「订阅与账单」中取消；仅在家长账号内操作。</template></div>
         <label class="agree-row">
           <input v-model="agreed" type="checkbox" />
           <span>我已阅读并同意

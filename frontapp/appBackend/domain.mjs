@@ -2,10 +2,29 @@
 // 原则：星级/乐智币/徽章/配额/门禁/会员/解锁码全部由服务端计算与发放；客户端离线时本地模拟兜底（PRD §6.6）。
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { uid, nowIso, todayStr, defaultDaily, saveDb } from './db.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+/* ---- 环境分层 ----
+   LEZHI_ENV=production → 正式模式：随机验证码（不回传）/ 无内置演示码 / 拒绝模拟支付；
+   缺省（sandbox）→ 联调模式：固定验证码 123456 + 内置演示解锁码 + 模拟支付。 */
+export const IS_PROD = process.env.LEZHI_ENV === 'production'
+
+/* ---- 秘密哈希（验证码/监护密码共用：scrypt + 随机盐 + 恒时比较） ---- */
+export function hashSecret(text, salt) {
+  const s = salt || crypto.randomBytes(16).toString('hex')
+  const hash = crypto.scryptSync(String(text), s, 32, { N: 16384, r: 8, p: 1 }).toString('hex')
+  return { salt: s, hash }
+}
+export function verifySecret(text, salt, hash) {
+  if (!salt || !hash) return false
+  const a = Buffer.from(hashSecret(String(text ?? ''), salt).hash, 'hex')
+  const b = Buffer.from(String(hash), 'hex')
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
 
 /* ---- 内容源（export-content.mjs 导出） ---- */
 const content = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'content.json'), 'utf8'))
@@ -25,9 +44,10 @@ export const CONFIG = {
   prices: { monthly: 45, quarterly: 128, yearly: 398 },
   planNames: { monthly: '月卡', quarterly: '季卡', yearly: '年卡' },
   planDays: { monthly: 30, quarterly: 90, yearly: 365 },
-  demoSmsCode: '123456',
-  // 解锁码（镜像前端 data/codes.ts；服务端为唯一权威，每码每档案限用一次）
-  redeemCodes: [
+  // 沙箱模式固定验证码（联调用）；生产模式为 null——send-code 生成随机码且绝不回传
+  demoSmsCode: IS_PROD ? null : '123456',
+  // 内置演示解锁码仅沙箱模式存在；生产环境的码一律由 scripts/gen-codes.mjs 运营签发（data/codes.json）
+  redeemCodes: IS_PROD ? [] : [
     { code: 'LEZHI-VIP-7D', days: 7 },
     { code: 'LEZHI-VIP-30D', days: 30 },
     { code: 'LEZHI-VIP-365D', days: 365 }
@@ -312,8 +332,40 @@ export function enrollAssessment(doc, assessment) {
   return { ok: true, newBadges: grantBadges(doc) }
 }
 
-/* ---- 会员购买（模拟支付；生产由服务端验证渠道回执后发放，见 README 加固清单） ---- */
+/* ---- 监护密码（家长门服务端裁决；PRD §3.1 儿童端零绕过红线） ----
+   scrypt 加盐哈希存储；连续错 5 次锁 10 分钟；正式构建不提供任何本地旁路。 */
+export function setGuardianPin(doc, pinRaw) {
+  const pin = String(pinRaw || '')
+  if (!/^\d{4,6}$/.test(pin)) return { ok: false, reason: 'invalid_pin' }
+  if (doc.pin) return { ok: false, reason: 'pin_already_set' }
+  const { salt, hash } = hashSecret(pin)
+  doc.pin = { salt, hash, fails: 0, lockedUntil: 0, updatedAt: nowIso() }
+  doc.version += 1
+  saveDb()
+  return { ok: true }
+}
+export function verifyGuardianPin(doc, pinRaw) {
+  if (!doc.pin) return { ok: false, reason: 'pin_not_set' }
+  if (doc.pin.lockedUntil && Date.now() < doc.pin.lockedUntil) {
+    return { ok: false, reason: 'locked', retryInSec: Math.ceil((doc.pin.lockedUntil - Date.now()) / 1000) }
+  }
+  if (!verifySecret(String(pinRaw || ''), doc.pin.salt, doc.pin.hash)) {
+    doc.pin.fails = (doc.pin.fails || 0) + 1
+    if (doc.pin.fails >= 5) { doc.pin.lockedUntil = Date.now() + 10 * 60 * 1000; doc.pin.fails = 0 }
+    saveDb()
+    return { ok: false, reason: 'bad_pin' }
+  }
+  doc.pin.fails = 0
+  doc.pin.lockedUntil = 0
+  saveDb()
+  return { ok: true }
+}
+
+/* ---- 会员购买 ----
+   沙箱模式：模拟支付；正式模式：拒绝发放（payment_not_configured），
+   接入真实支付（IAP/渠道回执服务端验签）后才可开通——绝不卖假会员。 */
 export function purchase(doc, planId) {
+  if (IS_PROD) return { ok: false, reason: 'payment_not_configured' }
   const days = CONFIG.planDays[planId]
   if (!days) return { ok: false, reason: 'unknown_plan' }
   const base = isMemberDoc(doc) ? new Date(doc.membership.expiresAt) : new Date()
@@ -327,15 +379,24 @@ export function purchase(doc, planId) {
   return { ok: true, membership: doc.membership, order }
 }
 
-/* ---- 解锁码兑换（服务端唯一权威：每码每档案限用一次，时长叠加） ---- */
+/* ---- 解锁码兑换（服务端唯一权威：每码每档案限用一次，时长叠加） ----
+   码源 = 沙箱内置演示码 + 运营签发码（data/codes.json，scripts/gen-codes.mjs 生成）。
+   正式环境只有运营码；每码全局可核销次数由 usesLeft 控制（默认 1 次/档案，运营可配多档案）。 */
 export function normalizeCode(raw) {
   return String(raw || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+}
+function loadOpCodes() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'codes.json'), 'utf8'))
+  } catch { return [] }
 }
 export function redeemCode(doc, codeRaw) {
   const code = normalizeCode(codeRaw)
   if (!code) return { ok: false, reason: 'empty' }
-  // 码面与输入必须经同一归一化函数比较（镜像前端 data/codes.ts 的宽容匹配）
-  const def = CONFIG.redeemCodes.find((c) => normalizeCode(c.code) === code)
+  // 码面与输入必须经同一归一化函数比较（宽容匹配：忽略分隔符/大小写）
+  const def = [...CONFIG.redeemCodes, ...loadOpCodes()]
+    .filter((c) => !c.revoked)
+    .find((c) => normalizeCode(c.code) === code)
   if (!def) return { ok: false, reason: 'invalid' }
   if (doc.redeemedCodes.includes(code)) return { ok: false, reason: 'used' }
   const wasMember = isMemberDoc(doc)

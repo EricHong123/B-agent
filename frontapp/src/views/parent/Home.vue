@@ -11,7 +11,7 @@ async function togglePush(ev: Event) {
   if (input.checked) {
     const r = await pushEnable()
     if (!r.granted) {
-      toast(r.available ? '未授予通知权限' : '当前环境无推送通道（原型）')
+      toast(r.available ? '未授予通知权限' : '当前环境暂不支持系统通知')
       input.checked = false
       return
     }
