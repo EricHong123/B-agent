@@ -1,8 +1,44 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { VitePWA } from 'vite-plugin-pwa'
+
+// BUILD_TARGET=capacitor 时产出原生壳（Android/iOS WebView）版本：
+// 相对路径 base + 不注入 Service Worker（原生包本身离线可用，无需 SW）
+const capBuild = process.env.BUILD_TARGET === 'capacitor'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: capBuild ? false : 'auto',
+      includeAssets: ['icons/apple-touch-icon.png', 'icons/icon-512-maskable.png'],
+      manifest: {
+        name: '乐智乐学',
+        short_name: '乐智乐学',
+        description: '3-12 岁儿童专注力训练与知识启蒙（MVP 原型）',
+        lang: 'zh-CN',
+        theme_color: '#FF8A3D',
+        background_color: '#FFF7EC',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: '.',
+        scope: '.',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ]
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        navigateFallback: 'index.html',
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024
+      },
+      // 开发服务器也启用 SW，便于直接在实时预览里「安装到主屏」体验 PWA
+      devOptions: { enabled: true }
+    })
+  ],
   // e2b 预览域名等非 localhost Host 需要放行（原型环境）
   server: { host: '0.0.0.0', port: 5173, allowedHosts: true },
   preview: { host: '0.0.0.0', port: 4173, strictPort: true },

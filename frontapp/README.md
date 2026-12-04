@@ -13,9 +13,44 @@
 cd frontapp
 npm install
 npm run dev        # 开发：http://localhost:5173
-npm run build      # 产物输出 dist/
+npm run build      # Web/PWA 产物输出 dist/
 npm run preview    # 预览构建产物：http://localhost:4173
 ```
+
+## 打包 App（双形态，对应 PRD §2.3「原生壳 + H5」定案）
+
+### 形态一：PWA（浏览器安装到主屏，零门槛）
+
+- 开发/预览环境已启用 Service Worker（`vite-plugin-pwa` + Workbox 预缓存全部构建产物），
+  在手机浏览器打开后选择「添加到主屏幕」即成为独立 App（standalone、有图标、离线可用）；
+- 正式部署：`npm run build` 后将 `dist/` 部署到任意 **HTTPS** 静态托管即可；
+- 离线能力：首访后全部页面/资源离线可用，学习结果走本地 outbox 联网补交（PRD §3.4）。
+
+### 形态二：原生壳 APK（Capacitor 8，`android/` 工程已生成）
+
+Capacitor = PRD §2.3 原生壳 + WebView H5 路线的官方实现（选 8.3.7 而非 9.x：9 要求 Node ≥ 24）。
+
+在**装有 JDK 17+ 与 Android SDK（或 Android Studio）**的机器上：
+
+```bash
+npm run build:app            # 产出 WebView 版 dist（相对路径、不注册 SW）并同步进 android/
+cd android && ./gradlew assembleDebug
+# APK 产物：android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+或 `npx cap open android` 用 Android Studio 打开直接 Run/签名打包。
+iOS：`npx cap add ios`（需 macOS + Xcode）后同流程。
+
+正式版按 PRD §2.3 桥接表补齐原生硬能力：时长/宵禁强制拦截、IAP 支付、推送、实名 SDK。
+
+### 图标
+
+| 用途 | 命令 | 源图 |
+| --- | --- | --- |
+| Web PWA 全套（192/512/maskable/apple） | `npm run icons` | `public/icons/icon-source-1024.png` |
+| Android/iOS 启动图标全套 | `npx @capacitor/assets generate`（先替换 `assets/icon.png`） | `assets/icon.png`（1024×1024 满幅） |
+
+Android 自适应图标（含 night 变体）已用小狐狸图标生成完毕（74 个资源）。
 
 ## 演示入口（原型专用）
 
