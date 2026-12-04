@@ -18,7 +18,7 @@ onMounted(() => {
 
 <template>
   <div class="launch">
-    <div class="launch-logo">🦊</div>
+    <img class="launch-hero" src="/images/launch-hero.png" alt="乐智乐学 · 小狐狸与星星" />
     <h1>乐智乐学</h1>
     <p class="launch-sub">专注力训练 × 知识启蒙</p>
     <div class="launch-loading"><span></span><span></span><span></span></div>
