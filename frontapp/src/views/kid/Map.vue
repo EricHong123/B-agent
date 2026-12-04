@@ -10,6 +10,7 @@ import { speak } from '../../voice'
 import { track, EV } from '../../track'
 import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
+import Companion from '../../components/Companion.vue'
 
 const router = useRouter()
 const plan = computed(() => getDailyPlan())
@@ -84,6 +85,9 @@ onMounted(() => {
         免费体验：每天 1 课 + 1 次训练 · <button class="link-btn" @click="openGate('member')">👑 开通会员不限量</button>
       </div>
     </div>
+
+    <!-- v2.1 P4-01 学习伙伴：成长只来自学习行为，无购买入口 -->
+    <Companion />
 
     <div v-for="u in UNITS" :key="u.unit" class="unit">
       <div class="unit-head">

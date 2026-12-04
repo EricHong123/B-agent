@@ -35,6 +35,7 @@ export const EV = {
   reportView: 'report_view',
   wellnessView: 'wellness_page_view', // v2.1 P2 健康学习页曝光（无 PII，仅 online 布尔）
   offlineCardView: 'offline_card_view', // v2.1 P2-02 结算页延伸卡曝光（lessonId 非 PII；打卡不上云）
+  companionStageUp: 'companion_stage_up', // v2.1 P4-01 伙伴进化时刻（stage 序号，无 PII）
   controlUpdate: 'control_update',
   subscribeClick: 'subscribe_click',
   payResult: 'pay_result',

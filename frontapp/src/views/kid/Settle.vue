@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { store } from '../../store'
 import { LESSONS } from '../../data/lessons'
 import { nextLessonId } from '../../logic'
 import { speak, sfx } from '../../voice'
 import { track, EV } from '../../track'
+import { computeCompanion, activeDaysOf, lessonXp } from '../../companion'
 
 const router = useRouter()
 const s = computed(() => (store.lastSettle || {}) as any)
@@ -13,6 +14,12 @@ const lessonTitle = computed(() => LESSONS.find((l) => l.id === s.value.lessonId
 const nextId = computed(() => nextLessonId())
 // v2.1 P2-02 低屏幕延伸卡：完课生成 10 分钟线下亲子任务（本地内容，离线可用；打卡在家长端）
 const offlineCard = computed(() => LESSONS.find((l) => l.id === s.value.lessonId)?.offlineCard || null)
+// v2.1 P4-01 学习伙伴：完课成长反馈 + 进化庆祝（stage 本地记忆，进化事件埋点无 PII）
+const COMP_STAGE_KEY = 'lezhi_companion_stage_v1'
+const comp = computed(() => computeCompanion((store.lessonRecords || {}) as any, activeDaysOf(store as any)))
+const compRecord = computed(() => (store.lessonRecords || {})[s.value.lessonId as string])
+const lessonGain = computed(() => (compRecord.value ? lessonXp(compRecord.value) : 0))
+const stageUp = ref(false)
 
 onMounted(() => {
   if (!store.lastSettle) {
@@ -20,6 +27,16 @@ onMounted(() => {
     return
   }
   if (offlineCard.value && !s.value.rejected) track(EV.offlineCardView, { lessonId: s.value.lessonId })
+  // 伙伴进化检测：本地记忆的旧形态 < 当前形态 → 庆祝 + 埋点（首次进入静默存档不庆祝）
+  if (!s.value.rejected) {
+    let prev = -1
+    try { prev = Number(localStorage.getItem(COMP_STAGE_KEY) ?? -1) } catch { /* 存储不可用：跳过检测 */ }
+    if (Number.isFinite(prev) && comp.value.stage > prev) {
+      stageUp.value = prev >= 0
+      track(EV.companionStageUp, { stage: comp.value.stage })
+    }
+    try { localStorage.setItem(COMP_STAGE_KEY, String(comp.value.stage)) } catch { /* noop */ }
+  }
   track(EV.settleView, {
     lessonId: s.value.lessonId, stars: s.value.stars ?? 0, coins: s.value.coins ?? 0,
     warmupBonus: !!s.value.warmupBonus, queued: !!s.value.queued, rejected: !!s.value.rejected
@@ -64,6 +81,14 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
         </div>
       </template>
 
+      <!-- v2.1 P4-01 学习伙伴反馈（被拒结算不展示） -->
+      <div v-if="!s.rejected" class="companion-line">
+        <span class="cl-face">{{ comp.emoji }}{{ comp.accessory }}</span>
+        <span v-if="stageUp" class="cl-stageup">🎉 乐乐进化成「{{ comp.stageName }}」啦！</span>
+        <span v-else-if="lessonGain > 0" class="cl-msg">乐乐的成长值 +{{ lessonGain }} · {{ comp.stageName }}（{{ comp.pct }}%）</span>
+        <span v-else class="cl-msg">乐乐在陪你庆祝！</span>
+      </div>
+
       <!-- v2.1 P2-02 线下小任务卡（被拒结算不展示） -->
       <div v-if="offlineCard && !s.rejected" class="offline-card">
         <div class="oc-title">{{ offlineCard.emoji }} 线下小任务 · {{ offlineCard.title }}</div>
@@ -100,4 +125,13 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
 .oc-sub { font-size: 12px; color: #5a7a70; margin: 4px 0 8px; }
 .oc-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.9; color: #333; }
 .oc-foot { margin-top: 8px; font-size: 12px; color: #1f7a63; font-weight: 700; }
+/* v2.1 P4-01 学习伙伴反馈行 */
+.companion-line {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 12px 0 2px; padding: 8px 12px;
+  background: #fff8ec; border-radius: 14px;
+}
+.cl-face { font-size: 22px; line-height: 1; }
+.cl-msg { font-size: 12px; font-weight: 700; color: #9a6b1f; }
+.cl-stageup { font-size: 13px; font-weight: 900; color: #e08a00; }
 </style>
