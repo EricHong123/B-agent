@@ -1,17 +1,18 @@
 # appBackend · 乐智乐学后端 API
 
-> 状态：v1.2.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
+> 状态：v1.3.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
 > 定位：**所有流程的服务端权威层**——星级/乐智币/徽章/配额门禁/会员/解锁码/管控/报告全部由服务端裁决；
 > 前端（`frontapp/src`）经 vite 代理 `/api` 调用本服务，后端离线时前端自动降级本地模拟（PRD §6.6 离线兜底）。
 > v1.1.0：内容接口答案剥离 + 逐题判分 run-log 权威结算 + 监护密码找回（PRD §6.9；冒烟 `scripts/smoke-v11.mjs`）。
 > v1.2.0：自适应学习首增量——能力画像 + 动态题序 + 训练参数推荐（PRD §6.10；冒烟 `scripts/smoke-v2p1.mjs`）。
+> v1.3.0：专注力报告 2.0——掌握地图/14 天曲线/坚持度/月粒度 + demoMode 正式模式 fail-closed（PRD §6.11；冒烟 `scripts/smoke-v2p3.mjs`）。
 
 ## 环境模式（v1.0.0）
 
 | 模式 | 启动 | 行为差异 |
 | --- | --- | --- |
 | 沙箱（默认） | `node server.mjs` | 验证码恒 123456（联调）；内置演示解锁码 3 枚；购买为模拟支付 |
-| **正式** | `LEZHI_ENV=production node server.mjs` | 随机验证码**不回传**（日志留痕待接短信通道）；演示码失效（仅运营码）；购买返回 `503 payment_not_configured`（绝不发假会员） |
+| **正式** | `LEZHI_ENV=production node server.mjs` | 随机验证码**不回传**（日志留痕待接短信通道）；演示码失效（仅运营码）；购买返回 `503 payment_not_configured`（绝不发假会员）；**demoMode fail-closed**（新档案默认关、PUT 拒绝切换、宵禁裁决无视存量值——v1.3.0） |
 
 ## 启动
 
@@ -66,7 +67,7 @@ appBackend/
 | GET | `/api/orders` | ✓ | 订单记录 |
 | POST | `/api/shop/redeem` | ✓ | 商店兑换（乐智币余额服务端权威，防改本地存储刷币） |
 | PUT | `/api/controls` | ✓ | 管控设置（变更留痕 + **125% 上限保护**：单次≤25min/日≤50min） |
-| GET | `/api/report?weekOffset=` | ✓ | 家长周报聚合（服务端镜像 buildReport；禁功效承诺模板） |
+| GET | `/api/report?range=week\|month&offset=N` | ✓ | 家长报告聚合（v1.3.0 周/月粒度，旧 `weekOffset` 兼容；增补 mastery 掌握地图/focusDaily 14 天曲线/focusCompare 两期对比/streak 坚持度；禁功效承诺模板） |
 | POST | `/api/events` | ✓ | 埋点批量接收（无 PII；每档案 1000 条环形） |
 | POST | `/api/outbox` | ✓ | 离线补交（replay 语义：不动当日计数、徽章仍裁决、幂等） |
 

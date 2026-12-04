@@ -167,7 +167,8 @@ function dupMark(doc, runId, res) {
 /* ---- 时段/宵禁/学习日策略（PRD 管控；demoMode 关闭宵禁、时长 ×0.1 与前端一致） ---- */
 export function checkTimePolicy(doc, now = new Date()) {
   const c = doc.controls
-  const demo = !!c.demoMode
+  // v1.3.0 fail-closed：正式环境无视 demoMode（宵禁红线不可被配置绕过）；沙箱保留 demo 语义
+  const demo = IS_PROD ? false : !!c.demoMode
   if (c.curfewEnabled && !demo) {
     const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
     const inside = c.curfewStart <= c.curfewEnd
@@ -689,7 +690,7 @@ export function putControls(doc, raw) {
     const wd = [...new Set(raw.weeklyDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
     if (wd.length) set('weeklyDays', wd)
   }
-  set('demoMode', typeof raw.demoMode === 'boolean' ? raw.demoMode : null)
+  set('demoMode', !IS_PROD && typeof raw.demoMode === 'boolean' ? raw.demoMode : null) // v1.3.0：正式环境不可切换
   doc.controls = next
   doc.controlLog = doc.controlLog || []
   doc.controlLog.push(...changes)
@@ -736,16 +737,27 @@ function schulteTrendServer(doc, days = 7) {
   return out
 }
 
-export function buildReportServer(doc, weekOffset = 0, now = new Date()) {
+export function buildReportServer(doc, weekOffset = 0, now = new Date(), range = 'week') {
   ensureDailyRoll(doc)
-  const dow = (now.getDay() + 6) % 7
-  const monday = new Date(now)
-  monday.setDate(now.getDate() - dow - weekOffset * 7)
   const dates = []
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(monday)
-    d.setDate(monday.getDate() + i)
-    dates.push(todayStr(d))
+  if (range === 'month') {
+    // v1.3.0 月粒度：当月（weekOffset 复用为月偏移）自然月全量日期
+    const first = new Date(now.getFullYear(), now.getMonth() - weekOffset, 1)
+    const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()
+    for (let i = 0; i < daysInMonth; i++) {
+      const d = new Date(first)
+      d.setDate(first.getDate() + i)
+      dates.push(todayStr(d))
+    }
+  } else {
+    const dow = (now.getDay() + 6) % 7
+    const monday = new Date(now)
+    monday.setDate(now.getDate() - dow - weekOffset * 7)
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday)
+      d.setDate(monday.getDate() + i)
+      dates.push(todayStr(d))
+    }
   }
   const inRange = (ts) => dates.includes(ts.slice(0, 10))
 
@@ -804,13 +816,67 @@ export function buildReportServer(doc, weekOffset = 0, now = new Date()) {
   if (focusAvgSec != null && focusAvgSec < 60) suggestions.push('状态不错，可以尝试更大的方格或限时挑战')
   if (!suggestions.length) suggestions.push('保持当前节奏，下周试着完成单元挑战课')
 
+  /* ---- v1.3.0 P3 专注力报告 2.0（全部增补字段，向后兼容；口径=仅与自身历史对比） ---- */
+  // ① 知识点掌握地图：复用 P1 能力画像（三态 + 趋势），规则可解释、不构成评估结论
+  const profile = buildProfile(doc, now)
+  const mastery = [...Object.values(profile.dims), ...(profile.attention ? [profile.attention] : [])]
+    .map((d) => ({
+      dim: d.dim, label: d.label, mastery: d.mastery, ability: d.ability,
+      trend: d.trend ?? 0, lessons: d.lessons ?? 0, sessions: d.sessions ?? 0
+    }))
+  // ② 近 14 天专注曲线明细：时长/最佳用时/错误数/分心数/跟丢数（源自孩子本人训练记录）
+  const focusDaily = []
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now)
+    d.setDate(d.getDate() - i)
+    const ds = todayStr(d)
+    const tr = doc.training.filter((t) => t.done && String(t.ts).slice(0, 10) === ds)
+    const sch = tr.filter((t) => t.game === 'schulte')
+    focusDaily.push({
+      date: ds, trains: tr.length,
+      min: Math.round(tr.reduce((s, t) => s + (t.metrics?.timeSec ?? 0), 0) / 60),
+      best: sch.length ? Math.min(...sch.map((t) => t.metrics?.timeSec ?? 9999)) : null,
+      errors: sch.reduce((s, t) => s + (t.metrics?.errors ?? 0), 0)
+        + tr.filter((t) => t.game === 'spotdiff').reduce((s, t) => s + (t.metrics?.mistakes ?? 0), 0),
+      distractions: sch.reduce((s, t) => s + (t.metrics?.distractions ?? 0), 0),
+      losses: tr.filter((t) => t.game === 'tracking').reduce((s, t) => s + (t.metrics?.losses ?? 0), 0)
+    })
+  }
+  const fSum = (k, arr) => arr.reduce((s, t) => s + (t[k] ?? 0), 0)
+  const focusCompare = {
+    recent: { errors: fSum('errors', focusDaily.slice(7)), distractions: fSum('distractions', focusDaily.slice(7)) },
+    prev: { errors: fSum('errors', focusDaily.slice(0, 7)), distractions: fSum('distractions', focusDaily.slice(0, 7)) }
+  }
+  // ③ 坚持度：连续学习天数（当日无学习则从昨天起算）+ 历史最长 + 每日小目标达成（正向框架）
+  const activeDates = new Set()
+  for (const h of doc.history) if (h.lessons + h.trains > 0) activeDates.add(h.date)
+  for (const t of doc.training) if (t.done) activeDates.add(String(t.ts).slice(0, 10))
+  for (const id of Object.keys(doc.lessonRecords)) activeDates.add(String(doc.lessonRecords[id].completedAt || '').slice(0, 10))
+  if (doc.daily.lessonsDone + doc.daily.trainsDone > 0) activeDates.add(doc.daily.date)
+  const dayBefore = (ds) => { const d = new Date(ds + 'T00:00:00'); d.setDate(d.getDate() - 1); return todayStr(d) }
+  const today = todayStr(now)
+  let cursor = activeDates.has(today) ? today : dayBefore(today)
+  let streak = 0
+  while (activeDates.has(cursor)) { streak += 1; cursor = dayBefore(cursor) }
+  let bestStreak = 0, run = 0, prevDs = null
+  for (const ds of [...activeDates].sort()) {
+    run = prevDs && dayBefore(ds) === prevDs ? run + 1 : 1
+    if (run > bestStreak) bestStreak = run
+    prevDs = ds
+  }
+  const goalMin = 15
+  const daysGoalMet7 = dates.slice(-7).filter((ds) => dayAct[ds] && dayAct[ds].sec >= goalMin * 60).length
+
   return {
-    rangeLabel: `${dates[0].slice(5)} ~ ${dates[6].slice(5)}`,
+    rangeLabel: range === 'month' ? `${dates[0].slice(0, 7)} 月` : `${dates[0].slice(5)} ~ ${dates[6].slice(5)}`,
+    range,
     studyDays, totalMin, lessonsDone, starsTotal, trainsDone,
     unitMastery, weakKps,
     trend: schulteTrendServer(doc, 7),
     bestThisWeek, bestPrevWeek, focusAvgSec, lossAvg,
-    message, suggestions
+    message, suggestions,
+    mastery, focusDaily, focusCompare,
+    streak: { current: streak, best: bestStreak, daysGoalMet7, goalMin }
   }
 }
 

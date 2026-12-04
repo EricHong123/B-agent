@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_FILE = path.join(__dirname, 'data', 'db.json')
+// 与 domain.mjs 同源的本地常量（避免循环依赖）：正式环境 demoMode 一律 fail-closed
+const IS_PROD = process.env.LEZHI_ENV === 'production'
 
 let db = { users: {}, sessions: {}, codes: {} }
 let saveTimer = null
@@ -54,7 +56,10 @@ export function defaultControls() {
   return {
     sessionLimitMin: 20, dailyLimitMin: 40, eyeCareMin: 20,
     curfewEnabled: true, curfewStart: '07:00', curfewEnd: '21:00',
-    autoUpgrade: true, weeklyDays: [1, 2, 3, 4, 5], demoMode: true
+    autoUpgrade: true, weeklyDays: [1, 2, 3, 4, 5],
+    // v1.3.0 修复：正式环境新档案 demoMode 一律 false（fail-closed）——demo 态会关宵禁且日预算 ×0.1，
+    // 生产默认开启等于宵禁红线失效；沙箱保留 true 供联调
+    demoMode: !IS_PROD
   }
 }
 export function defaultDaily(date = todayStr()) {
