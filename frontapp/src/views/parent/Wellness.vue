@@ -5,7 +5,31 @@
 import { ref, computed, onMounted } from 'vue'
 import { backendOnline, apiCall } from '../../backendClient'
 import { store } from '../../store'
+import { LESSONS } from '../../data/lessons'
 import { track, EV } from '../../track'
+
+// ---- v2.1 P2-02 线下亲子时光：完课延伸卡 + 本地打卡 ----
+// 合规红线：打卡记录仅存本设备 localStorage，零 UGC、零云端上传
+const OFFLINE_KEY = 'lezhi_offline_cards_v1'
+function loadChecked(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(OFFLINE_KEY) || '{}') } catch { return {} }
+}
+const checked = ref<Record<string, string>>(loadChecked())
+const offlineCards = computed(() => {
+  const recs = store.lessonRecords || {}
+  return LESSONS
+    .filter((l) => l.offlineCard && recs[l.id])
+    .sort((a, b) => String(recs[b.id]?.completedAt || '').localeCompare(String(recs[a.id]?.completedAt || '')))
+    .slice(0, 6)
+})
+const checkedCount = computed(() => offlineCards.value.filter((l) => checked.value[l.id]).length)
+function toggleCheck(id: string) {
+  const next = { ...checked.value }
+  if (next[id]) delete next[id]
+  else next[id] = new Date().toISOString()
+  checked.value = next
+  try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(next)) } catch { /* 存储满：本次会话内仍生效 */ }
+}
 
 const state = ref<any>(null) // /state：controls/daily/controlLog/guardLog（服务端权威）
 const report = ref<any>(null) // /report 本周窗口 + streak
@@ -87,6 +111,26 @@ onMounted(() => {
       </div>
       <div class="hint-text" style="margin-top: 8px;">
         所有学习都发生在时间护栏内；小目标（{{ report.streak?.goalMin ?? 15 }} 分钟）是正向建议，可在管控页调整。
+      </div>
+    </div>
+
+    <!-- 线下亲子时光（v2.1 P2-02：低屏幕延伸卡 + 本地打卡） -->
+    <div v-if="offlineCards.length" class="p-card">
+      <h3>线下亲子时光（低屏幕延伸）</h3>
+      <div class="hint-text" style="margin-bottom: 8px;">
+        根据孩子已完成的课程生成 10 分钟离线任务；打卡记录仅保存在本设备，不上传云端。
+      </div>
+      <div v-for="l in offlineCards" :key="l.id" class="order-row" style="align-items: center; gap: 8px;">
+        <span style="flex: 1; font-size: 13px;">{{ l.offlineCard!.emoji }} {{ l.offlineCard!.title }}<span style="color: #99a; font-size: 11px;"> · {{ l.title }}</span></span>
+        <button
+          class="btn"
+          :class="checked[l.id] ? 'btn-primary' : 'btn-ghost'"
+          style="min-height: 30px; font-size: 12px; padding: 3px 12px; border-radius: 10px;"
+          @click="toggleCheck(l.id)"
+        >{{ checked[l.id] ? '✓ 已打卡' : '打卡' }}</button>
+      </div>
+      <div class="hint-text" style="margin-top: 8px;">
+        已打卡 {{ checkedCount }}/{{ offlineCards.length }} 张 · 每张卡 = 一次 10 分钟的屏幕外亲子时光
       </div>
     </div>
 

@@ -56,7 +56,7 @@ appBackend/
 | GET | `/api/state` | ✓ | 全量权威状态（学习记录/会员/管控/乐智币/订单/ redeemedCodes…）；v1.4.0 增 `guardLog` 护栏执行记录（无 PII） |
 | GET | `/api/configs` | ✓ | 远程配置下发（星级阈值/币值/上限/免费额度/价格；Unity 蓝图 §7.3 契约） |
 | GET | `/api/content/units` | ✓ | 单元+课程列表（含锁定/星级/会员门禁开闭） |
-| GET | `/api/content/lessons/:id` | ✓ | 单课内容（U2/U3 非会员 403）；v1.2.0 增发 `practiceOrder`（弱题型前置动态题序，测一测恒原序） |
+| GET | `/api/content/lessons/:id` | ✓ | 单课内容（U2/U3 非会员 403）；v1.2.0 增发 `practiceOrder`（弱题型前置动态题序，测一测恒原序）；v1.5.0 课程含 `offlineCard` 线下延伸卡字段（透传） |
 | POST | `/api/lessons/check` | ✓ | **逐题作答上报**（v1.1.0）：服务端依内容答案独立判定 8 题型并留痕（每档案 20 个 run）；结算时 run-log 为权威 |
 | POST | `/api/lessons/submit` | ✓ | **课程结算**：有 run-log → 服务端重算（忽略申报值）；不完整 → `run_log_incomplete`；正式模式无留痕 → `run_log_required`；否则形状校验 → 星级重算 → 门禁/配额/时段裁决 → 币+徽章发放（幂等 clientRunId） |
 | POST | `/api/training/submit` | ✓ | **训练结算**：免费额度/每日上限/高阶变体会员门禁 → 首局币+徽章（幂等） |

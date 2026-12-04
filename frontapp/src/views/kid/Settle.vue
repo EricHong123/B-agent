@@ -11,12 +11,15 @@ const router = useRouter()
 const s = computed(() => (store.lastSettle || {}) as any)
 const lessonTitle = computed(() => LESSONS.find((l) => l.id === s.value.lessonId)?.title || '课程')
 const nextId = computed(() => nextLessonId())
+// v2.1 P2-02 低屏幕延伸卡：完课生成 10 分钟线下亲子任务（本地内容，离线可用；打卡在家长端）
+const offlineCard = computed(() => LESSONS.find((l) => l.id === s.value.lessonId)?.offlineCard || null)
 
 onMounted(() => {
   if (!store.lastSettle) {
     router.replace('/kid/map')
     return
   }
+  if (offlineCard.value && !s.value.rejected) track(EV.offlineCardView, { lessonId: s.value.lessonId })
   track(EV.settleView, {
     lessonId: s.value.lessonId, stars: s.value.stars ?? 0, coins: s.value.coins ?? 0,
     warmupBonus: !!s.value.warmupBonus, queued: !!s.value.queued, rejected: !!s.value.rejected
@@ -61,6 +64,16 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
         </div>
       </template>
 
+      <!-- v2.1 P2-02 线下小任务卡（被拒结算不展示） -->
+      <div v-if="offlineCard && !s.rejected" class="offline-card">
+        <div class="oc-title">{{ offlineCard.emoji }} 线下小任务 · {{ offlineCard.title }}</div>
+        <div class="oc-sub">大约 {{ offlineCard.minutes }} 分钟，和爸爸妈妈一起做（不看屏幕哦）</div>
+        <ol class="oc-steps">
+          <li v-for="(st, i) in offlineCard.steps" :key="i">{{ st }}</li>
+        </ol>
+        <div class="oc-foot">完成后，请家长在「家长专区 → 健康学习」里打卡 ✅</div>
+      </div>
+
       <div class="settle-btns">
         <button v-if="!s.queued && !s.rejected && nextId !== s.lessonId" class="btn btn-teal btn-big" @click="goNext">
           📚 学下一课
@@ -72,3 +85,19 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
     </div>
   </div>
 </template>
+
+<style scoped>
+/* v2.1 P2-02 线下小任务卡（v4 浅底白卡体系内的薄荷色虚线面板） */
+.offline-card {
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  background: #f0faf7;
+  border: 2px dashed #7fd8c3;
+  border-radius: 16px;
+  text-align: left;
+}
+.oc-title { font-size: 15px; font-weight: 900; color: #1f7a63; }
+.oc-sub { font-size: 12px; color: #5a7a70; margin: 4px 0 8px; }
+.oc-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.9; color: #333; }
+.oc-foot { margin-top: 8px; font-size: 12px; color: #1f7a63; font-weight: 700; }
+</style>

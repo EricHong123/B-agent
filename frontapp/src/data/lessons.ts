@@ -15,12 +15,17 @@ export type Question =
 
 export interface TeachStep { emoji: string; text: string; anim?: string }
 
+// v2.1 P2-02 低屏幕亲子延伸卡：完课后生成的线下亲子任务（纯文本模板）。
+// 合规红线：零 UGC、零上传——打卡状态仅存家长设备本地（localStorage），不做云端同步。
+export interface OfflineCard { emoji: string; title: string; minutes: number; steps: string[] }
+
 export interface Lesson {
   id: string
   unit: number
   idx: number
   title: string
   kp: string
+  offlineCard?: OfflineCard
   story: { lines: string[]; scene: string[] }
   introQ: Question
   teach: TeachStep[]
@@ -38,6 +43,7 @@ export const LESSONS: Lesson[] = [
   // ==================== U1 数感与运算（免费） ====================
   {
     id: 'u1l1', unit: 1, idx: 1, title: '数数与数量对应', kp: '5 以内点数',
+    offlineCard: { emoji: '🍎', title: '水果零食数数任务', minutes: 10, steps: ['把家里的 5 样小东西摆成一排（水果/积木/袜子都行）', '指着一个一个数：1、2、3、4、5', '请爸爸妈妈报一个数，你取出相应数量', '进阶：上下楼梯时一起数到 10'] },
     story: { lines: ['果园里的苹果成熟啦！', '小狐狸想和朋友们分享。', '一起数一数，有几个苹果？'], scene: ['🍎', '🧺', '🦊'] },
     introQ: { type: 'choice', prompt: '图里有几个苹果？', options: [{ emoji: '🍎🍎🍎' }, { emoji: '🍎🍎🍎🍎🍎' }], correct: 0 },
     teach: [
@@ -57,6 +63,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'u1l2', unit: 1, idx: 2, title: '加法初体验', kp: '5 以内加法',
+    offlineCard: { emoji: '➕', title: '餐桌上的加法', minutes: 10, steps: ['盘子里放 2 颗葡萄，再放进去 3 颗', '指着数一数：现在一共几颗？', '再试两个组合（如 1+2、2+3），各数一次', '用蜡笔把你最喜欢的加法组合画下来'] },
     story: { lines: ['树枝上站着 2 只小鸟。', '又飞来 3 只，现在一共有几只？'], scene: ['🐦', '🌳', '➕'] },
     introQ: { type: 'choice', prompt: '2 只鸟又飞来 3 只，用哪个算式？', options: [{ text: '2 + 3' }, { text: '2 - 3' }], correct: 0 },
     teach: [
@@ -76,6 +83,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'u1l3', unit: 1, idx: 3, title: '减法初体验', kp: '5 以内减法',
+    offlineCard: { emoji: '➖', title: '点心小审计员', minutes: 10, steps: ['摆出 5 块小点心或积木', '请家长拿走 2 块，数数还剩几块', '把减法算式说出来：5 减 2 等于 3', '换你出题拿走一些，请家长来数'] },
     story: { lines: ['盘子里有 4 块饼干。', '小狐狸吃了 1 块，还剩几块？'], scene: ['🍪', '🦊', '➖'] },
     introQ: { type: 'choice', prompt: '吃掉 1 块，用哪个算式？', options: [{ text: '4 - 1' }, { text: '4 + 1' }], correct: 0 },
     teach: [
@@ -95,6 +103,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'u1l4', unit: 1, idx: 4, title: '数的分解与组成', kp: '5、6 的分解',
+    offlineCard: { emoji: '🖐️', title: '手指分解游戏', minutes: 10, steps: ['伸出 5 根手指：藏起几根、露出几根？', '把 5 的分解说一遍（1 和 4、2 和 3……）', '找一找家里哪两张数字卡合起来是 6', '一边拍手一边说出 6 的分解'] },
     story: { lines: ['数字 5 可以拆成哪两个数？', '像分解魔法一样玩一玩！'], scene: ['5', '✨', '🪄'] },
     introQ: { type: 'choice', prompt: '5 可以分成 2 和几？', options: [{ text: '3' }, { text: '4' }], correct: 0 },
     teach: [
@@ -114,6 +123,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'u1l5', unit: 1, idx: 5, title: '比一比：多与少', kp: '多少比较',
+    offlineCard: { emoji: '⚖️', title: '玩具多少大比拼', minutes: 10, steps: ['把玩具分成两堆（如小汽车和毛绒动物）', '一个一个对齐排好：哪堆多？哪堆少？', '给少的一堆再添 1 个，让两堆一样多', '告诉家长：谁比谁多几个？'] },
     story: { lines: ['小兔子和小熊比赛吃萝卜。', '谁吃得更多呢？'], scene: ['🐰', '🐻', '🥕'] },
     introQ: { type: 'choice', prompt: '哪组胡萝卜更多？', options: [{ emoji: '🥕🥕🥕🥕' }, { emoji: '🥕🥕' }], correct: 0 },
     teach: [
@@ -133,6 +143,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'u1l6', unit: 1, idx: 6, title: '单元挑战', kp: '综合应用',
+    offlineCard: { emoji: '🏆', title: '家庭小老师', minutes: 10, steps: ['当小老师：教家长一个你今天学的本领', '出 3 道题考考家长，你来当小裁判', '全对就给家长一个大大的拥抱', '对自己说：单元挑战完成啦！'] },
     story: { lines: ['U1 大挑战来啦！', '把学到的数数、加减法都用上吧！'], scene: ['🏅', '💪', '🦊'] },
     introQ: { type: 'choice', prompt: '准备好了开始挑战吗？', options: [{ text: '我来啦！' }, { text: '再来复习一下' }], correct: 0 },
     teach: [

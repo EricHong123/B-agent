@@ -1,4 +1,4 @@
-// smoke-v21p2.mjs — v1.4.0（v2.1 P2-01）护栏执行记录 guardLog 冒烟（沙箱 8787）
+// smoke-v21p2.mjs — v2.1 P2 冒烟：P2-01 护栏执行记录 guardLog + P2-02 离线延伸卡内容下发（沙箱 8787）
 // 运行：node --experimental-strip-types scripts/smoke-v21p2.mjs
 const B = 'http://localhost:8787/api'
 const { randomInt } = await import('node:crypto')
@@ -72,6 +72,24 @@ console.log('== 3) 训练超限拦截也留痕 + 上限 50 条淘汰 ==')
   const gl = s.data?.guardLog || []
   ok('guardLog 封顶 50 条', gl.length === 50, String(gl.length))
   ok('淘汰最旧一条（训练 daily_limit 被挤出，首条为防刷拒绝）', gl[0].kind === 'duration_too_short' && !gl.some((g) => g.game === 'schulte'), JSON.stringify(gl[0]))
+}
+
+console.log('== 4) 离线延伸卡内容下发（V21-P2-02）==')
+{
+  const t = await register(`138${S.slice(1)}4`, '7788')
+  const ids = ['u1l1', 'u1l2', 'u1l3', 'u1l4', 'u1l5', 'u1l6']
+  let all = true
+  for (const id of ids) {
+    const c = await j(`${B}/content/lessons/${id}`, { headers: auth(t) })
+    const oc = c.data?.lesson?.offlineCard
+    if (!oc || !oc.title || !Array.isArray(oc.steps) || !oc.steps.length || typeof oc.minutes !== 'number') {
+      all = false
+      console.log('   ✗', id, JSON.stringify(oc))
+    }
+  }
+  ok('U1 全 6 课含离线延伸卡（title/steps/minutes 完整）', all)
+  const c1 = await j(`${B}/content/lessons/u1l1`, { headers: auth(t) })
+  ok('答案剥离回归（无 correct 字段）', !JSON.stringify(c1.data?.lesson).includes('"correct"'))
 }
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
