@@ -56,7 +56,7 @@ Khan Academy Kids（免费非营利，2026 仍是家长信任标杆）的「secr
 
 ### P1 数据驱动自适应学习（第一主线）
 
-> **落地状态**：首增量已随 **v1.2.0** 交付（`buildProfile` / `adaptivePracticeOrder` / `trainingParams` + 前端消费 + `smoke-v2p1.mjs` 10 项冒烟，PRD §6.10）。本 pillar 剩余：spotdiff/tracking 参数化、画像驱动的下一课推荐（v2.1）；画像接入家长端地图（P3，v2.0 内）。
+> **落地状态**：✅ **本 pillar 已收口**。首增量 v1.2.0（`buildProfile` / `adaptivePracticeOrder` / `trainingParams` + 前端消费，PRD §6.10）；收尾 v1.8.0（spotdiff/tracking 参数化 + `/api/advice` 画像驱动推荐位，PRD §6.16，`smoke-v2p1.mjs` 14 项）。画像→题序→训练参数→推荐位全链路闭环；画像接入家长端地图已随 v1.3.0 报告 2.0 交付。
 
 - **竞品依据**：斑马「AI 按作答调难度」验证价值；Khan「Learning Path 按水平呈现内容」验证形态。
 - **现状差距**：课程固定顺序、题目静态；run-log 数据只用于判分，未回流。
