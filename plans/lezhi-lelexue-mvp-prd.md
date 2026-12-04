@@ -17,6 +17,7 @@
 | v0.9.3 | 2026-12-04 | 产品 | **解锁码兑换（P06/§6.3）**：家长端订阅页支持输入解锁码发放会员天数（叠加时长、每码限一次、¥0 订单入账）；原型内置演示码，正式版为服务端签发验证的一次性 CDK；新增埋点 `redeem_code`（§7.1）；儿童端无兑换入口（权益操作仅在家长端） |
 | v0.9.4 | 2026-12-04 | 产品 | **后端权威 API（§6.7）**：`frontapp/appBackend/` 原型后端上线（零依赖 Node + JSON 持久化），账户/内容/课程与训练结算/商业化/管控/周报/埋点全部经服务端裁决；前端十点接入（vite 代理 `/api`），后端离线自动降级本地模拟；解锁码改服务端唯一权威 |
 | v1.0.0 | 2026-12-04 | 产品/工程 | **正式版迭代（§6.8）**：环境分层（前端 PROD/DEV + 后端 LEZHI_ENV）；模拟数据全部剔除（演示验证码/演示模式/本地假支付/前端内置解锁码）；验证码与监护密码服务端哈希裁决（连错锁定、fail-closed）；测评 30 天有效期；解锁码运营化签发；上线前置条件与长期运营缺口分析见 `plans/lezhi-lelexue-production-readiness.md` |
+| v1.1.0 | 2026-12-04 | 产品/工程 | **结算复核与密码找回（§6.9）**：内容接口剥离答案字段；逐题作答服务端判分（`POST /lessons/check` + run-log 权威重算，正式模式无留痕拒收结算）；监护密码短信找回（`POST /auth/reset-pin`）；冒烟脚本 `scripts/smoke-v11.mjs` 13 项全绿 |
 
 ## 1. 产品概述
 
@@ -455,6 +456,13 @@ App 启动 bootSync，课程/训练/商店/购买/解锁码/退订/管控/测评
 - **商业化**：正式环境未接支付渠道时服务端拒绝发放（`503 payment_not_configured`），绝不卖假会员；解锁码由 `scripts/gen-codes.mjs` 运营签发（渠道/吊销），客户端零码源。
 - **测评**：结果 30 天有效期内不可重测（防刷基线）。
 - **上线前置与长期运营缺口**（备案/短信/支付验签/实名/DB/监控/BI/客服等 8 域分析 + M1–M3 路线图 + 发布 Runbook）：见 `plans/lezhi-lelexue-production-readiness.md`。
+
+### 6.9 结算复核与密码找回（v1.1.0）
+
+- **内容接口答案剥离**：`GET /content/lessons/:id` 递归剔除 `correct` 字段，客户端只拿到题面；作答判定一律走服务端。前端本地题库保留答案仅用于即时正误反馈（沙箱联调与离线兜底）。
+- **逐题判分（run-log 权威结算）**：客户端每答一题 `POST /lessons/check`（题型归一的 `selection` 结构：choice/countPick/gridTap/patternFill=`{index}`、pickAll=`{tapped}`、snapBuild/classify=`{placed}`、ordering=`{order}`），服务端依内容答案独立判定并留痕（每档案最多 20 个 run，按 startedAt 淘汰）。`POST /lessons/submit` 存在本 run 留痕时**以服务端重算为权威、忽略申报值**；留痕不完整 → `result_rejected/run_log_incomplete`（客户端补传后重交一次）；**正式模式（LEZHI_ENV=production）无留痕一律拒收 `run_log_required`**——伪造结算 payload 刷星的路径彻底封死；沙箱保留遗留申报路径（离线 outbox 补交兼容）。星级公式不变（acc≥0.8=2★；acc≥1.0 且零提示=3★）。正式构建离线不开课（前端门禁），结算复核闭环。
+- **监护密码找回**：`POST /auth/reset-pin`（免登录态）——注册手机号 → 复用验证码体系（60s 频控/10 分钟过期/错 5 次锁定/一次性）→ 重设 4–6 位 PIN（scrypt 哈希）。儿童端会员门「忘记监护密码？」入口进入找回表单；沙箱验证码随短信内容展示并自动填入，正式环境家长手动输入。
+- **冒烟验证**：`frontapp/appBackend/scripts/smoke-v11.mjs`（13 项断言：答案剥离/3★·1★ 服务端判定/虚报无效/不完整拒收补全重交/伪造 selection 判错/正式模式 run_log_required/找回全链路）。
 
 ## 7. 数据埋点与指标
 

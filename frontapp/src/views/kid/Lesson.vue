@@ -2,12 +2,14 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { LESSONS } from '../../data/lessons'
-import { store, uid, nowIso, toast } from '../../store'
+import { store, nowIso, toast } from '../../store'
 import { submitLessonResult } from '../../api'
+import { backendOnline } from '../../backendClient'
 import { isMember } from '../../logic'
 import { CONFIG } from '../../data/config'
 import { speak, sfx } from '../../voice'
 import { track, EV } from '../../track'
+import { beginLessonRun, endLessonRun, flushChecks } from '../../grading'
 import QuestionCard from '../../components/QuestionCard.vue'
 
 const route = useRoute()
@@ -21,6 +23,8 @@ const teachStep = ref(0)
 const qIndex = ref(0)
 const startedTs = ref(Date.now())
 const startedAt = ref(nowIso())
+// 本课 run 上下文：逐题作答上报与结算共用同一 clientRunId（服务端 run-log 复核的关联键）
+let clientRunId = ''
 const stats = ref({ practiceFirstTry: 0, practiceTotal: 0, testCorrect: 0, testTotal: 0, hints: 0 })
 const showExit = ref(false)
 // 课中退出守卫（单课原子性，进度回滚）：顶栏返回键 / 浏览器返回统一弹确认；
@@ -66,6 +70,14 @@ onMounted(() => {
     router.replace('/kid/map')
     return
   }
+  // 正式构建：课程结算依赖服务端逐题复核（run-log），离线不开课（训练类游戏不受影响）
+  if (!import.meta.env.DEV && !backendOnline()) {
+    toast('这节课需要联网，请检查网络后再试')
+    leaveAllowed.value = true
+    router.replace('/kid/map')
+    return
+  }
+  clientRunId = beginLessonRun(l.id)
   speak(`我们一起来学：${lesson.value.title}`)
   track(EV.lessonStart, { lessonId: l.id, unit: l.unit })
 })
@@ -120,9 +132,11 @@ function testDone(r: any) {
 
 async function finish() {
   stage.value = 'submitting'
+  // 冲刷在途的逐题上报（结算复核依赖服务端 run-log 完整落账）
+  await flushChecks()
   const durationSec = Math.round((Date.now() - startedTs.value) / 1000)
   const payload = {
-    clientRunId: uid(),
+    clientRunId,
     lessonId: lesson.value.id,
     configVersion: 1,
     startedAt: startedAt.value,
@@ -142,7 +156,14 @@ async function finish() {
     testTotal: stats.value.testTotal,
     hints: stats.value.hints
   })
-  const res: any = await submitLessonResult(payload)
+  let res: any = await submitLessonResult(payload)
+  // run-log 不完整（个别上报因网络抖动丢失）→ 短暂等待后重交一次
+  if (res && res.accepted === false && res.reason === 'run_log_incomplete') {
+    await new Promise((r) => setTimeout(r, 1200))
+    await flushChecks()
+    res = await submitLessonResult(payload)
+  }
+  endLessonRun()
   if (res && res.queued) {
     store.lastSettle = { queued: true, lessonId: payload.lessonId }
     toast('网络不可用，成绩将在联网后自动同步')
@@ -211,6 +232,8 @@ function listen() {
       :key="stage + qIndex"
       :q="currentQ"
       :mode="stage === 'practice' ? 'practice' : 'test'"
+      :phase="stage === 'practice' ? 'practice' : 'test'"
+      :q-index="qIndex"
       @done="stage === 'practice' ? practiceDone($event) : testDone($event)"
     />
 

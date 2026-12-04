@@ -200,6 +200,112 @@ export function checkLessonGate(doc, lesson, now = new Date()) {
 }
 
 /* ---- 课程结算（镜像 api.ts submitLessonInternal：星级服务端重算，不信任客户端申报） ---- */
+/* ---- 逐题判分（v1.1.0）：答案只存在服务端，客户端上报作答序列，服务端独立判定 ----
+   8 种题型的作答序列（selection）协议：
+   choice/countPick/gridTap/patternFill → { index }
+   pickAll → { tapped: number[] }
+   snapBuild → { placed: { slotId: pieceId } }（完成态快照；只校验形状匹配，同形状槽位可互换）
+   classify  → { placed: { itemId: binId } }（完成态快照）
+   ordering  → { order: number[] }（点选的数据序下标；期望 = 数据序或逆序，由 by 决定） */
+export function gradeSelection(q, selection) {
+  if (!q || !selection || typeof selection !== 'object') return false
+  switch (q.type) {
+    case 'choice':
+    case 'countPick':
+    case 'gridTap':
+    case 'patternFill':
+      return Number(selection.index) === q.correct
+    case 'pickAll': {
+      const target = []
+      ;(q.scene || []).forEach((e, i) => { if (e === q.target) target.push(i) })
+      const t = [...(selection.tapped || [])].map(Number).sort((a, b) => a - b)
+      return t.length === target.length && t.every((v, i) => v === target[i])
+    }
+    case 'snapBuild': {
+      const placed = selection.placed || {}
+      const slotIds = (q.slots || []).map((s) => s.id)
+      if (!slotIds.length || !slotIds.every((sid) => placed[sid])) return false
+      return q.slots.every((slot) => {
+        const piece = (q.pieces || []).find((pc) => pc.id === placed[slot.id])
+        return !!piece && piece.shape === slot.shape
+      })
+    }
+    case 'classify': {
+      const placed = selection.placed || {}
+      return (q.items || []).every((it) => placed[it.id] === it.bin)
+    }
+    case 'ordering': {
+      const order = (selection.order || []).map(Number)
+      const n = (q.items || []).length
+      if (order.length !== n || new Set(order).size !== n) return false
+      const expected = q.by === 'asc' ? order.map((_, i) => i) : order.map((_, i) => i).reverse()
+      return order.every((v, i) => v === expected[i])
+    }
+    default:
+      return false
+  }
+}
+
+/* ---- 课程 run-log：逐题作答留痕（服务端裁决依据；每档案最多保留 20 个 run） ----
+   verdicts['practice:0'] = { attempts, wrongAttempts, hintUsed, finalCorrect }
+   firstTryCorrect := finalCorrect && wrongAttempts === 0（与客户端 firstTry 语义一致） */
+export function recordCheck(doc, { clientRunId, lessonId, phase, qIndex, selection, wrong = false, hintUsed = false }) {
+  if (!doc.runLogs) doc.runLogs = {}
+  const lesson = lessonById(lessonId)
+  if (!lesson) return { ok: false, reason: 'lesson_not_found' }
+  if (phase !== 'practice' && phase !== 'test') return { ok: false, reason: 'bad_phase' }
+  const arr = phase === 'practice' ? lesson.practice : lesson.test
+  const q = arr[qIndex]
+  if (!q) return { ok: false, reason: 'bad_qindex' }
+  if (!/^[a-zA-Z0-9_-]{6,64}$/.test(String(clientRunId || ''))) return { ok: false, reason: 'bad_run_id' }
+
+  let run = doc.runLogs[clientRunId]
+  if (!run || run.lessonId !== lessonId) {
+    run = doc.runLogs[clientRunId] = { lessonId, startedAt: nowIso(), verdicts: {} }
+    const keys = Object.keys(doc.runLogs)
+    if (keys.length > 20) {
+      keys.sort((a, b) => String(doc.runLogs[a].startedAt || '').localeCompare(String(doc.runLogs[b].startedAt || '')))
+      for (const k of keys.slice(0, keys.length - 20)) delete doc.runLogs[k]
+    }
+  }
+  const key = `${phase}:${qIndex}`
+  const v = run.verdicts[key] || { attempts: 0, wrongAttempts: 0, hintUsed: false, finalCorrect: false }
+  v.attempts += 1
+  if (wrong) {
+    v.wrongAttempts += 1
+  } else {
+    const correct = gradeSelection(q, selection)
+    if (correct) v.finalCorrect = true
+    else v.wrongAttempts += 1
+  }
+  if (hintUsed) v.hintUsed = true
+  run.verdicts[key] = v
+  run.updatedAt = nowIso()
+  saveDb()
+  return { ok: true, correct: !wrong && gradeSelection(q, selection) }
+}
+
+/* run-log → 权威统计（结算复核用）；任一题缺最终判定视为不完整 */
+function recomputeFromRunLog(run, lesson) {
+  const count = (phase) => {
+    const arr = phase === 'practice' ? lesson.practice : lesson.test
+    let firstTry = 0
+    let hints = 0
+    for (let i = 0; i < arr.length; i++) {
+      const v = run.verdicts[`${phase}:${i}`]
+      if (!v || !v.finalCorrect) return { complete: false }
+      if (v.wrongAttempts === 0) firstTry += 1
+      if (v.hintUsed) hints += 1
+    }
+    return { complete: true, firstTry, hints }
+  }
+  const pr = count('practice')
+  if (!pr.complete) return { complete: false }
+  const te = count('test')
+  if (!te.complete) return { complete: false }
+  return { complete: true, testCorrect: te.firstTry, hints: pr.hints + te.hints }
+}
+
 export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
   ensureDailyRoll(doc)
   const dup = dupCheck(doc, p.clientRunId)
@@ -218,18 +324,38 @@ export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
     if (gate) return { accepted: false, ...gate }
   }
 
-  // 合理性校验：申报正确数必须在 [0, total] 且 total 与题库一致（防脚本伪造）
   const testTotal = lesson.test.length
   const practiceTotal = lesson.practice.length
-  if (p.testTotal !== testTotal || p.practiceTotal !== practiceTotal) {
-    return { accepted: false, code: 'result_rejected', reason: 'payload_shape_mismatch' }
+
+  // v1.1.0 结算复核：存在本 run 的逐题留痕 → 统计以服务端判定为权威，忽略申报值；
+  // 留痕不完整（网络丢失上报）→ 拒收，客户端可补传后重交。无留痕 → 走遗留申报路径（离线 outbox 补交兼容）。
+  const run = doc.runLogs && doc.runLogs[p.clientRunId]
+  let testCorrectRaw
+  let hintsRaw
+  if (run && run.lessonId === p.lessonId) {
+    const rc = recomputeFromRunLog(run, lesson)
+    if (!rc.complete) return { accepted: false, code: 'result_rejected', reason: 'run_log_incomplete' }
+    testCorrectRaw = rc.testCorrect
+    hintsRaw = rc.hints
+  } else if (IS_PROD) {
+    // 正式模式：无逐题留痕一律拒收——结算统计只能来自服务端独立判定，
+    // 直接伪造结算 payload（不带 run-log）的脚本路径彻底封死。
+    return { accepted: false, code: 'result_rejected', reason: 'run_log_required' }
+  } else {
+    // 沙箱/开发：合理性校验（申报正确数必须在 [0, total] 且 total 与题库一致）；离线 outbox 补交走此路径
+    if (p.testTotal !== testTotal || p.practiceTotal !== practiceTotal) {
+      return { accepted: false, code: 'result_rejected', reason: 'payload_shape_mismatch' }
+    }
+    testCorrectRaw = p.testCorrect
+    hintsRaw = p.hints
   }
-  const testCorrect = Math.max(0, Math.min(p.testCorrect, testTotal))
+  const testCorrect = Math.max(0, Math.min(testCorrectRaw, testTotal))
+  const hints = Math.max(0, Number(hintsRaw) || 0)
   const testAcc = testTotal > 0 ? testCorrect / testTotal : 0
 
   let stars = 1
   if (testAcc >= CONFIG.starThresholds.twoStar) stars = 2
-  if (testAcc >= CONFIG.starThresholds.threeStarAcc && p.hints === 0) stars = 3
+  if (testAcc >= CONFIG.starThresholds.threeStarAcc && hints === 0) stars = 3
 
   const warmupDone = replay ? !!(p.warmupDoneAtSubmit) : !!doc.daily.warmupDone
   const warmupBonus = warmupDone ? CONFIG.coins.warmupBonus : 1
@@ -239,10 +365,12 @@ export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
   doc.lessonRecords[p.lessonId] = {
     stars: Math.max(old?.stars ?? 0, stars),
     accuracy: Math.max(old?.accuracy ?? 0, testAcc),
-    hints: p.hints ?? 0,
+    hints,
     attempts: (old?.attempts ?? 0) + 1,
     completedAt: p.finishedAt || nowIso(now)
   }
+  // 结算完成后释放 run-log（幂等由 dupCheck 保障；离线 outbox 补交走遗留申报路径不受影响）
+  if (doc.runLogs && doc.runLogs[p.clientRunId]) delete doc.runLogs[p.clientRunId]
   if (!replay) {
     doc.daily.lessonsDone += 1
     doc.daily.usedSec += Math.round(p.durationSec)

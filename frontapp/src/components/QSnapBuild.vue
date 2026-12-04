@@ -4,16 +4,19 @@
 // 槽位支持 px/py 百分比坐标拼「造型」（如三角形屋顶 + 方形墙 = 小房子），默认横排。
 import { reactive } from 'vue'
 import { sfx } from '../voice'
+import { reportAnswer, reportWrong } from '../grading'
 import ShapeIcon from './ShapeIcon.vue'
 import { attachDrag } from './dragDrop'
 
-const props = defineProps<{ q: any; hintActive?: boolean }>()
+const props = defineProps<{ q: any; hintActive?: boolean; phase?: string; qIndex?: number }>()
 const emit = defineEmits(['solve', 'wrong'])
 
 // slotId → pieceId
 const placed = reactive<Record<string, string>>({})
 
 const positioned = () => props.q.slots.some((s: any) => s.px !== undefined || s.py !== undefined)
+
+const scored = () => (props.phase === 'practice' || props.phase === 'test') && typeof props.qIndex === 'number'
 
 function usedPiece(pieceId: string): boolean {
   return Object.values(placed).includes(pieceId)
@@ -41,8 +44,13 @@ function onGrab(e: PointerEvent, piece: any) {
         placed[slotId] = piece.id
         el.dataset.used = '1'
         sfx('ok')
-        if (allDone()) emit('solve')
+        if (allDone()) {
+          // 上报完成态快照（slotId→pieceId），服务端按形状匹配规则独立复核
+          if (scored()) reportAnswer(props.phase!, props.qIndex!, { placed: { ...placed } })
+          emit('solve')
+        }
       } else {
+        if (scored()) reportWrong(props.phase!, props.qIndex!)
         emit('wrong')
       }
     }

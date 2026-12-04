@@ -67,6 +67,7 @@ export function newUserDoc(phone) {
     guardian: null, child: null,
     coins: 0, version: 1,
     lessonRecords: {},
+    runLogs: {},
     training: [],
     badges: {},
     owned: [],

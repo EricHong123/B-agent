@@ -4,8 +4,9 @@
 // 点错不重置进度（儿童友好）：只抖动 + 计失误，点对的才进入序列。
 import { reactive, ref } from 'vue'
 import { sfx } from '../voice'
+import { reportAnswer, reportWrong } from '../grading'
 
-const props = defineProps<{ q: any; hintActive?: boolean }>()
+const props = defineProps<{ q: any; hintActive?: boolean; phase?: string; qIndex?: number }>()
 const emit = defineEmits(['solve', 'wrong'])
 
 const st = reactive({ picked: -1, solved: false })
@@ -33,6 +34,8 @@ function pickedItems(): any[] {
   return order.value.map((i) => props.q.items[i])
 }
 
+const scored = () => (props.phase === 'practice' || props.phase === 'test') && typeof props.qIndex === 'number'
+
 function tap(dataIdx: number) {
   if (st.solved || isPicked(dataIdx)) return
   sfx('click')
@@ -40,10 +43,13 @@ function tap(dataIdx: number) {
     order.value.push(dataIdx)
     if (order.value.length >= props.q.items.length) {
       st.solved = true
+      // 上报点选序列（数据序下标），服务端按 by 方向独立复核
+      if (scored()) reportAnswer(props.phase!, props.qIndex!, { order: [...order.value] })
       emit('solve')
     }
   } else {
     st.picked = dataIdx
+    if (scored()) reportWrong(props.phase!, props.qIndex!)
     emit('wrong')
     window.setTimeout(() => { if (st.picked === dataIdx) st.picked = -1 }, 500)
   }

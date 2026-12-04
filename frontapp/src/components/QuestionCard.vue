@@ -4,6 +4,7 @@
 // - 委派题型：gridTap / patternFill / snapBuild / classify / ordering（U2/U3 新增，见各子组件）
 import { reactive, computed } from 'vue'
 import { sfx, speak } from '../voice'
+import { reportAnswer, reportWrong } from '../grading'
 import ShapeIcon from './ShapeIcon.vue'
 import QGridTap from './QGridTap.vue'
 import QPatternFill from './QPatternFill.vue'
@@ -11,8 +12,17 @@ import QSnapBuild from './QSnapBuild.vue'
 import QClassify from './QClassify.vue'
 import QOrdering from './QOrdering.vue'
 
-const props = defineProps<{ q: any; mode: 'practice' | 'test' | 'intro' }>()
+// phase/qIndex：计分题（practice/test）上报逐题作答用；intro 互动题不计分不上报
+const props = defineProps<{ q: any; mode: 'practice' | 'test' | 'intro'; phase?: 'practice' | 'test'; qIndex?: number }>()
 const emit = defineEmits(['done'])
+
+const scored = computed(() => (props.phase === 'practice' || props.phase === 'test') && typeof props.qIndex === 'number')
+function report(sel: unknown) {
+  if (scored.value) reportAnswer(props.phase!, props.qIndex!, sel, st.hintUsed)
+}
+function reportMiss() {
+  if (scored.value) reportWrong(props.phase!, props.qIndex!)
+}
 
 const st = reactive({
   picked: -1,
@@ -62,8 +72,8 @@ function choose(i: number) {
   if (st.solved) return
   sfx('click')
   st.picked = i
-  if (i === props.q.correct) solve()
-  else wrong()
+  if (i === props.q.correct) { report({ index: i }); solve() }
+  else { reportMiss(); wrong() }
 }
 
 function toggleTap(i: number) {
@@ -80,8 +90,8 @@ function confirmPickAll() {
   const target: number[] = []
   q.scene.forEach((e: string, i: number) => { if (e === q.target) target.push(i) })
   const ok = target.length === st.tapped.length && target.every((i: number) => st.tapped.includes(i))
-  if (ok) solve()
-  else wrong()
+  if (ok) { report({ tapped: [...st.tapped] }); solve() }
+  else { reportMiss(); wrong() }
 }
 
 function hint() {
@@ -149,6 +159,8 @@ const showHintBtn = computed(() => props.mode === 'practice' && st.wrongOnce && 
       v-else-if="delegateName"
       :q="q"
       :hint-active="st.hintActive"
+      :phase="scored ? phase : ''"
+      :q-index="qIndex"
       @solve="solve"
       @wrong="wrong"
     />

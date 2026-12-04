@@ -3,8 +3,9 @@
 // seq 中 null 为空缺位；答对后空缺位自动填入正确选项，形成完整序列的视觉确认。
 import { reactive, computed } from 'vue'
 import { sfx } from '../voice'
+import { reportAnswer, reportWrong } from '../grading'
 
-const props = defineProps<{ q: any; hintActive?: boolean }>()
+const props = defineProps<{ q: any; hintActive?: boolean; phase?: string; qIndex?: number }>()
 const emit = defineEmits(['solve', 'wrong'])
 
 const st = reactive({ picked: -1, solved: false })
@@ -14,14 +15,18 @@ const correctLabel = computed(() => {
   return o ? (o.emoji || o.text || '') : ''
 })
 
+const scored = () => (props.phase === 'practice' || props.phase === 'test') && typeof props.qIndex === 'number'
+
 function choose(i: number) {
   if (st.solved) return
   sfx('click')
   st.picked = i
   if (i === props.q.correct) {
     st.solved = true
+    if (scored()) reportAnswer(props.phase!, props.qIndex!, { index: i })
     emit('solve')
   } else {
+    if (scored()) reportWrong(props.phase!, props.qIndex!)
     emit('wrong')
     window.setTimeout(() => { if (st.picked === i) st.picked = -1 }, 500)
   }

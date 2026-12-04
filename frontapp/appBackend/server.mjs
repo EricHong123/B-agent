@@ -137,12 +137,38 @@ route('GET', '/api/content/units', (q, res, body, doc) => {
   })
 })
 
+// 答案剥离：内容接口永不下发显式答案字段（correct）；作答判定走 POST /api/lessons/check。
+// （派生答案的数据形态混淆——排序题乱序下发/分类 bin 外置——属内容管线任务，见 production-readiness M2）
+function stripAnswers(o) {
+  if (Array.isArray(o)) return o.map(stripAnswers)
+  if (o && typeof o === 'object') {
+    const c = {}
+    for (const [k, v] of Object.entries(o)) if (k !== 'correct') c[k] = stripAnswers(v)
+    return c
+  }
+  return o
+}
+
 route('GET', '/api/content/lessons/:id', (q, res, body, doc, params) => {
   const l = D.lessonById(params.id)
   if (!l) return json(res, 404, { ok: false, reason: 'not_found' })
   if (l.unit > 1 && !D.isMemberDoc(doc)) return json(res, 403, { ok: false, code: 'member_required' })
-  // 原型：内容含答案（前端本地库同构）；生产加固：答案不下发，逐题服务端判分（见 README）
-  json(res, 200, { ok: true, lesson: l })
+  json(res, 200, { ok: true, lesson: stripAnswers(l) })
+})
+
+// 逐题作答上报（v1.1.0 结算复核）：客户端非阻塞上报作答序列/失误，服务端依 content 答案独立判定并留痕；
+// 结算时 gradeLesson 以 run-log 为权威重算统计（申报值忽略），杜绝篡改结算 payload 刷星。
+route('POST', '/api/lessons/check', (q, res, body, doc) => {
+  const r = D.recordCheck(doc, {
+    clientRunId: String(body.clientRunId || ''),
+    lessonId: String(body.lessonId || ''),
+    phase: String(body.phase || ''),
+    qIndex: Number(body.qIndex),
+    selection: body.selection,
+    wrong: !!body.wrong,
+    hintUsed: !!body.hintUsed
+  })
+  json(res, r.ok ? 200 : 400, r)
 })
 
 /* ==== 学习流程（服务端权威结算） ==== */
@@ -157,6 +183,32 @@ route('POST', '/api/training/submit', (q, res, body, doc) => {
 route('POST', '/api/assessment', (q, res, body, doc) => {
   json(res, 200, D.enrollAssessment(doc, body || {}))
 })
+
+/* ==== 监护密码找回（短信验证码验证后重置；无需登录态） ==== */
+route('POST', '/api/auth/reset-pin', (q, res, body) => {
+  const phone = String(body.phone || '')
+  if (!/^1\d{10}$/.test(phone)) return json(res, 400, { ok: false, reason: 'invalid_phone' })
+  const db = getDb()
+  const user = db.users[phone]
+  if (!user) return json(res, 404, { ok: false, reason: 'user_not_found' })
+  const sent = db.codes[phone]
+  if (!sent || sent.expiresAt < Date.now() || (sent.tries || 0) >= 5) {
+    return json(res, 401, { ok: false, reason: 'code_expired_or_locked' })
+  }
+  if (!D.verifySecret(String(body.code || ''), sent.salt, sent.hash)) {
+    sent.tries = (sent.tries || 0) + 1
+    saveDb()
+    return json(res, 401, { ok: false, reason: 'bad_code' })
+  }
+  const pin = String(body.newPin || '')
+  if (!/^\d{4,6}$/.test(pin)) return json(res, 400, { ok: false, reason: 'invalid_pin' })
+  delete db.codes[phone] // 一次性
+  const { salt, hash } = D.hashSecret(pin)
+  user.pin = { salt, hash, fails: 0, lockedUntil: 0, updatedAt: nowIso() }
+  user.version += 1
+  saveDb()
+  json(res, 200, { ok: true })
+}, { needAuth: false })
 
 /* ==== 监护密码（服务端裁决；连续错 5 次锁 10 分钟） ==== */
 route('POST', '/api/auth/guardian', (q, res, body, doc) => {
