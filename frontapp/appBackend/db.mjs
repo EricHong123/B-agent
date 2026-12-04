@@ -68,6 +68,8 @@ export function newUserDoc(phone) {
     coins: 0, version: 1,
     lessonRecords: {},
     runLogs: {},
+    // v1.2.0 自适应：按题型累计的作答统计（recordCheck 增量维护；弱项探测 → 动态排题）
+    kpStats: {},
     training: [],
     badges: {},
     owned: [],

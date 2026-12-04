@@ -7,6 +7,7 @@ import { CONFIG } from '../../data/config'
 import { sfx, speak } from '../../voice'
 import { bestSchulteTimeSec, isMember } from '../../logic'
 import { track, EV } from '../../track'
+import { backendOnline, apiCall } from '../../backendClient'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +29,8 @@ const paused = ref(false)
 const countNum = ref(3)
 const result = ref<any>(null)
 const picked = ref(0)
+// v1.2.0 自适应：服务端推荐的舒尔特格数（GET /training/params；离线保持本地默认）
+const recSize = ref<number | null>(null)
 let timer: number | null = null
 let countTimer: number | null = null
 
@@ -190,6 +193,16 @@ onMounted(() => {
     )
   } else {
     picked.value = 0
+    if (backendOnline()) {
+      apiCall('/training/params').then((r) => {
+        const s = r.data?.schulte?.recommendedSize
+        if (typeof s === 'number') {
+          recSize.value = s
+          const idx = choices.value.findIndex((c) => c.size === s)
+          if (idx >= 0) picked.value = idx
+        }
+      }).catch(() => { /* 失败降级：保持默认选中 */ })
+    }
     if (checkCap()) {
       phase.value = 'ready'
       speak('按从小到大的顺序，点一点')
@@ -220,7 +233,7 @@ onUnmounted(() => {
           :class="{ right: picked === i }"
           style="font-size: 15px; min-height: 56px;"
           @click="picked = i; sfx('click')"
-        >{{ c.label }}</button>
+        >{{ c.label }}<b v-if="recSize === c.size" style="margin-left: 6px; font-size: 11px; font-weight: 800; color: #fff; background: #ff9f43; border-radius: 8px; padding: 1px 6px; vertical-align: 2px;">推荐</b></button>
       </div>
       <button class="btn btn-primary btn-big" @click="startWith(choices[picked].size, choices[picked].mode)">开始挑战 🚀</button>
     </div>

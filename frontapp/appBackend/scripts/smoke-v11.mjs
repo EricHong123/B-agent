@@ -13,10 +13,14 @@ const ok = (name, cond, extra = '') => {
   else { fail++; console.log(`  ✗ ${name} ${extra}`) }
 }
 const j = async (url, opts = {}) => {
-  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } })
-  let data = null
-  try { data = await r.json() } catch { /* noop */ }
-  return { status: r.status, data }
+  try {
+    const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } })
+    let data = null
+    try { data = await r.json() } catch { /* noop */ }
+    return { status: r.status, data }
+  } catch (e) {
+    return { status: 0, data: null, err: String(e && e.cause ? e.cause.code : e) } // 网络不可达（如 8788 未启动）
+  }
 }
 const auth = (t) => ({ Authorization: `Bearer ${t}` })
 

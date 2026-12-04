@@ -1,9 +1,10 @@
 # appBackend · 乐智乐学后端 API
 
-> 状态：v1.1.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
+> 状态：v1.2.0（2026-12-04）· 零依赖 Node ≥22（`node:http` + JSON 文件持久化）
 > 定位：**所有流程的服务端权威层**——星级/乐智币/徽章/配额门禁/会员/解锁码/管控/报告全部由服务端裁决；
 > 前端（`frontapp/src`）经 vite 代理 `/api` 调用本服务，后端离线时前端自动降级本地模拟（PRD §6.6 离线兜底）。
 > v1.1.0：内容接口答案剥离 + 逐题判分 run-log 权威结算 + 监护密码找回（PRD §6.9；冒烟 `scripts/smoke-v11.mjs`）。
+> v1.2.0：自适应学习首增量——能力画像 + 动态题序 + 训练参数推荐（PRD §6.10；冒烟 `scripts/smoke-v2p1.mjs`）。
 
 ## 环境模式（v1.0.0）
 
@@ -53,10 +54,11 @@ appBackend/
 | GET | `/api/state` | ✓ | 全量权威状态（学习记录/会员/管控/乐智币/订单/ redeemedCodes…） |
 | GET | `/api/configs` | ✓ | 远程配置下发（星级阈值/币值/上限/免费额度/价格；Unity 蓝图 §7.3 契约） |
 | GET | `/api/content/units` | ✓ | 单元+课程列表（含锁定/星级/会员门禁开闭） |
-| GET | `/api/content/lessons/:id` | ✓ | 单课内容（U2/U3 非会员 403） |
+| GET | `/api/content/lessons/:id` | ✓ | 单课内容（U2/U3 非会员 403）；v1.2.0 增发 `practiceOrder`（弱题型前置动态题序，测一测恒原序） |
 | POST | `/api/lessons/check` | ✓ | **逐题作答上报**（v1.1.0）：服务端依内容答案独立判定 8 题型并留痕（每档案 20 个 run）；结算时 run-log 为权威 |
 | POST | `/api/lessons/submit` | ✓ | **课程结算**：有 run-log → 服务端重算（忽略申报值）；不完整 → `run_log_incomplete`；正式模式无留痕 → `run_log_required`；否则形状校验 → 星级重算 → 门禁/配额/时段裁决 → 币+徽章发放（幂等 clientRunId） |
 | POST | `/api/training/submit` | ✓ | **训练结算**：免费额度/每日上限/高阶变体会员门禁 → 首局币+徽章（幂等） |
+| GET | `/api/training/params` | ✓ | **训练参数自适应**（v1.2.0）：舒尔特格数推荐（测评基线 + 会员上限 + 近 7 天表现升档；规则全可解释） |
 | POST | `/api/assessment` | ✓ | 基线测评登记（fb_assessment 徽章依赖） |
 | POST | `/api/membership/purchase` | ✓ | 购买会员（服务端模拟支付；时长叠加；生产改渠道验签后发放） |
 | POST | `/api/membership/redeem` | ✓ | **解锁码兑换**（服务端唯一权威：宽容匹配/每码每档案一次/时长叠加；422=invalid/used） |
@@ -78,6 +80,7 @@ appBackend/
 - **幂等**：`clientRunId` 去重（每档案保留最近 200 条结果）
 - **合理性**：时长 <30s 拒收；申报题量必须等于题库真实题量（防脚本伪造）
 - **结算复核（v1.1.0）**：内容接口剥离 `correct`；存在 run-log 时统计以服务端逐题判定为权威；正式模式（`LEZHI_ENV=production`）无留痕一律拒收——沙箱保留申报路径仅用于离线 outbox 补交
+- **自适应（v1.2.0）**：`kpStats` 题型弱项统计（`recordCheck` 累积）→ `adaptivePracticeOrder` 动态题序（弱项前置、测一测固定）；`buildProfile` 能力画像（EMA，规则可解释供备案评估）；`trainingParams` 舒尔特升档（45/90/150/240s 达标线）
 
 ## 前端接线点（src/）
 

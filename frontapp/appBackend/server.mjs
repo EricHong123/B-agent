@@ -153,7 +153,8 @@ route('GET', '/api/content/lessons/:id', (q, res, body, doc, params) => {
   const l = D.lessonById(params.id)
   if (!l) return json(res, 404, { ok: false, reason: 'not_found' })
   if (l.unit > 1 && !D.isMemberDoc(doc)) return json(res, 403, { ok: false, code: 'member_required' })
-  json(res, 200, { ok: true, lesson: stripAnswers(l) })
+  // v1.2.0 自适应：练一练段按题型弱项动态排序（弱项前置）；测一测段恒原序（星级可比性）
+  json(res, 200, { ok: true, lesson: stripAnswers(l), practiceOrder: D.adaptivePracticeOrder(doc, l) })
 })
 
 // 逐题作答上报（v1.1.0 结算复核）：客户端非阻塞上报作答序列/失误，服务端依 content 答案独立判定并留痕；
@@ -179,6 +180,9 @@ route('POST', '/api/lessons/submit', (q, res, body, doc) => {
 route('POST', '/api/training/submit', (q, res, body, doc) => {
   json(res, 200, D.gradeTraining(doc, body || {}, { replay: false }))
 })
+
+// v1.2.0 训练参数自适应（舒尔特格数推荐：测评基线 + 会员上限 + 近 7 天表现升档；规则见 domain.trainingParams）
+route('GET', '/api/training/params', (q, res, body, doc) => json(res, 200, D.trainingParams(doc)))
 
 route('POST', '/api/assessment', (q, res, body, doc) => {
   json(res, 200, D.enrollAssessment(doc, body || {}))

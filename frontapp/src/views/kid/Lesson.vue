@@ -4,7 +4,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { LESSONS } from '../../data/lessons'
 import { store, nowIso, toast } from '../../store'
 import { submitLessonResult } from '../../api'
-import { backendOnline } from '../../backendClient'
+import { backendOnline, apiCall } from '../../backendClient'
 import { isMember } from '../../logic'
 import { CONFIG } from '../../data/config'
 import { speak, sfx } from '../../voice'
@@ -25,6 +25,8 @@ const startedTs = ref(Date.now())
 const startedAt = ref(nowIso())
 // 本课 run 上下文：逐题作答上报与结算共用同一 clientRunId（服务端 run-log 复核的关联键）
 let clientRunId = ''
+// v1.2.0 自适应：服务端动态练习排序（弱题型前置）；离线/失败静默回退本地原序（判分仍按原始下标上报）
+const practiceSeq = ref<number[] | null>(null)
 const stats = ref({ practiceFirstTry: 0, practiceTotal: 0, testCorrect: 0, testTotal: 0, hints: 0 })
 const showExit = ref(false)
 // 课中退出守卫（单课原子性，进度回滚）：顶栏返回键 / 浏览器返回统一弹确认；
@@ -46,10 +48,24 @@ const dotIndex = computed(() => {
   return 3
 })
 
+const practiceDisp = computed(() => {
+  const l = lesson.value
+  const seq = practiceSeq.value
+  if (!seq || seq.length !== l.practice.length) return l.practice
+  const arr = seq.map((i) => l.practice[i]).filter(Boolean)
+  return arr.length === l.practice.length ? arr : l.practice
+})
+// 上报用原始下标（run-log 键空间与 recomputeFromRunLog 一致）；展示用排序后序列
+const reportIdx = computed(() =>
+  stage.value === 'practice' && practiceSeq.value && practiceSeq.value.length === lesson.value.practice.length
+    ? practiceSeq.value[qIndex.value] ?? qIndex.value
+    : qIndex.value
+)
+
 const currentQ = computed(() => {
   const l = lesson.value
   if (stage.value === 'introQ') return l.introQ
-  if (stage.value === 'practice') return l.practice[qIndex.value]
+  if (stage.value === 'practice') return practiceDisp.value[qIndex.value]
   if (stage.value === 'test') return l.test[qIndex.value]
   return null
 })
@@ -78,6 +94,13 @@ onMounted(() => {
     return
   }
   clientRunId = beginLessonRun(l.id)
+  // 自适应题序：在线时拉取服务端 practiceOrder（失败/离线静默回退，不阻塞开课）
+  if (backendOnline()) {
+    apiCall(`/content/lessons/${l.id}`).then((r) => {
+      const ord = r.data?.practiceOrder
+      if (r.ok && Array.isArray(ord) && ord.length === l.practice.length) practiceSeq.value = ord
+    }).catch(() => { /* 离线降级：本地原序 */ })
+  }
   speak(`我们一起来学：${lesson.value.title}`)
   track(EV.lessonStart, { lessonId: l.id, unit: l.unit })
 })
@@ -233,7 +256,7 @@ function listen() {
       :q="currentQ"
       :mode="stage === 'practice' ? 'practice' : 'test'"
       :phase="stage === 'practice' ? 'practice' : 'test'"
-      :q-index="qIndex"
+      :q-index="reportIdx"
       @done="stage === 'practice' ? practiceDone($event) : testDone($event)"
     />
 

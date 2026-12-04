@@ -18,6 +18,7 @@
 | v0.9.4 | 2026-12-04 | 产品 | **后端权威 API（§6.7）**：`frontapp/appBackend/` 原型后端上线（零依赖 Node + JSON 持久化），账户/内容/课程与训练结算/商业化/管控/周报/埋点全部经服务端裁决；前端十点接入（vite 代理 `/api`），后端离线自动降级本地模拟；解锁码改服务端唯一权威 |
 | v1.0.0 | 2026-12-04 | 产品/工程 | **正式版迭代（§6.8）**：环境分层（前端 PROD/DEV + 后端 LEZHI_ENV）；模拟数据全部剔除（演示验证码/演示模式/本地假支付/前端内置解锁码）；验证码与监护密码服务端哈希裁决（连错锁定、fail-closed）；测评 30 天有效期；解锁码运营化签发；上线前置条件与长期运营缺口分析见 `plans/lezhi-lelexue-production-readiness.md` |
 | v1.1.0 | 2026-12-04 | 产品/工程 | **结算复核与密码找回（§6.9）**：内容接口剥离答案字段；逐题作答服务端判分（`POST /lessons/check` + run-log 权威重算，正式模式无留痕拒收结算）；监护密码短信找回（`POST /auth/reset-pin`）；冒烟脚本 `scripts/smoke-v11.mjs` 13 项全绿 |
+| v1.2.0 | 2026-12-04 | 产品/工程 | **自适应学习首增量（§6.10，v2.0 P1）**：能力画像（单元维度 EMA + 题型弱项 kpStats + 专注训练统计，规则全可解释）；动态题序（弱题型前置、测一测恒固定）；舒尔特格数推荐（测评基线 + 会员上限 + 近 7 天表现升档）；run-log 数据回流闭环 |
 
 ## 1. 产品概述
 
@@ -463,6 +464,15 @@ App 启动 bootSync，课程/训练/商店/购买/解锁码/退订/管控/测评
 - **逐题判分（run-log 权威结算）**：客户端每答一题 `POST /lessons/check`（题型归一的 `selection` 结构：choice/countPick/gridTap/patternFill=`{index}`、pickAll=`{tapped}`、snapBuild/classify=`{placed}`、ordering=`{order}`），服务端依内容答案独立判定并留痕（每档案最多 20 个 run，按 startedAt 淘汰）。`POST /lessons/submit` 存在本 run 留痕时**以服务端重算为权威、忽略申报值**；留痕不完整 → `result_rejected/run_log_incomplete`（客户端补传后重交一次）；**正式模式（LEZHI_ENV=production）无留痕一律拒收 `run_log_required`**——伪造结算 payload 刷星的路径彻底封死；沙箱保留遗留申报路径（离线 outbox 补交兼容）。星级公式不变（acc≥0.8=2★；acc≥1.0 且零提示=3★）。正式构建离线不开课（前端门禁），结算复核闭环。
 - **监护密码找回**：`POST /auth/reset-pin`（免登录态）——注册手机号 → 复用验证码体系（60s 频控/10 分钟过期/错 5 次锁定/一次性）→ 重设 4–6 位 PIN（scrypt 哈希）。儿童端会员门「忘记监护密码？」入口进入找回表单；沙箱验证码随短信内容展示并自动填入，正式环境家长手动输入。
 - **冒烟验证**：`frontapp/appBackend/scripts/smoke-v11.mjs`（13 项断言：答案剥离/3★·1★ 服务端判定/虚报无效/不完整拒收补全重交/伪造 selection 判错/正式模式 run_log_required/找回全链路）。
+
+### 6.10 自适应学习（v1.2.0，v2.0 P1 首增量）
+
+蓝图见 `plans/lezhi-lelexue-v2-optimization-blueprint.md` §3 P1；本节为已落地部分。
+
+- **能力画像**（`domain.buildProfile`，纯函数）：单元 → 知识维度映射（U1 数感 / U2 图形 / U3 逻辑）+ EMA 能力值（α=0.45 近期加权，score = 0.6×正确率 + 0.25×星级 + 0.15×一次通过 − 提示罚分）+ 题型弱项统计（`kpStats`，`recordCheck` 增量累积：尝试≥2 且错误率≥40% 判弱）+ 近 14 天专注训练完成度。**规则全部可解释**——若算法备案评估认定需备案，规则表可直接公示。
+- **动态题序**：`GET /content/lessons/:id` 增发 `practiceOrder`（弱题型前置、组内保持原序、确定性排序）；**测一测段恒固定原序**（星级可比性红线）。前端 `Lesson.vue` 消费排序展示，**上报仍用原始下标**（run-log 键空间与 `recomputeFromRunLog` 一致）；离线/失败静默回退本地原序。
+- **训练参数自适应**：`GET /api/training/params` —— 舒尔特格数推荐：测评基线（startSize）→ 会员上限（6×6 权益规则不变）→ 近 7 天 ≥3 次完成且最佳用时达标（45/90/150/240s 分档常量）升一档；`Schulte.vue` 显示「推荐」徽章并预选。spotdiff/tracking 参数化留 v2.1。
+- **冒烟验证**：`scripts/smoke-v2p1.mjs`（10 项：恒等题序/答案剥离回归/弱项前置/参数推荐三级链路/门禁不受影响）+ `smoke-v11.mjs` 回归 + 正式模式 4 项（run_log_required/practiceOrder/全对 3★/params）全绿。
 
 ## 7. 数据埋点与指标
 

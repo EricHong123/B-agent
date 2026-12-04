@@ -271,18 +271,25 @@ export function recordCheck(doc, { clientRunId, lessonId, phase, qIndex, selecti
   const key = `${phase}:${qIndex}`
   const v = run.verdicts[key] || { attempts: 0, wrongAttempts: 0, hintUsed: false, finalCorrect: false }
   v.attempts += 1
+  let correct = false
   if (wrong) {
     v.wrongAttempts += 1
   } else {
-    const correct = gradeSelection(q, selection)
+    correct = gradeSelection(q, selection)
     if (correct) v.finalCorrect = true
     else v.wrongAttempts += 1
   }
   if (hintUsed) v.hintUsed = true
   run.verdicts[key] = v
   run.updatedAt = nowIso()
+  // v1.2.0 画像数据源：按题型累计作答统计（weak = 尝试≥2 且错误率≥40%）
+  if (!doc.kpStats) doc.kpStats = {}
+  const ks = doc.kpStats[q.type] || (doc.kpStats[q.type] = { attempts: 0, wrong: 0, hints: 0 })
+  ks.attempts += 1
+  if (!correct) ks.wrong += 1
+  if (hintUsed) ks.hints += 1
   saveDb()
-  return { ok: true, correct: !wrong && gradeSelection(q, selection) }
+  return { ok: true, correct }
 }
 
 /* run-log → 权威统计（结算复核用）；任一题缺最终判定视为不完整 */
@@ -304,6 +311,97 @@ function recomputeFromRunLog(run, lesson) {
   const te = count('test')
   if (!te.complete) return { complete: false }
   return { complete: true, testCorrect: te.firstTry, hints: pr.hints + te.hints }
+}
+
+/* ---- v1.2.0 自适应学习（v2.0 P1 首个增量，PRD §6.10）----
+   规则全部可解释（无黑盒模型）：单元→知识维度映射 + EMA 能力值 + 题型弱项统计。
+   若算法备案评估认定需备案，本规则表可直接公示（production-readiness 风险缓解口径）。 */
+const DIM_OF_UNIT = { 1: 'numberSense', 2: 'spatial', 3: 'logic' }
+const DIM_LABEL = { numberSense: '数感与运算', spatial: '图形与空间', logic: '逻辑与推理', attention: '专注与观察' }
+const clamp01 = (x) => Math.max(0, Math.min(1, x))
+
+/** 能力画像：单元维度 EMA（按 completedAt 时序）+ 题型弱项（kpStats）+ 专注训练近 14 天统计 */
+export function buildProfile(doc, now = new Date()) {
+  const dims = {}
+  const recs = Object.entries(doc.lessonRecords || {})
+    .map(([id, r]) => ({ r, unit: lessonById(id)?.unit, t: String(r.completedAt || '') }))
+    .filter((x) => x.unit && DIM_OF_UNIT[x.unit])
+    .sort((a, b) => a.t.localeCompare(b.t))
+  for (const { r, unit } of recs) {
+    const dim = DIM_OF_UNIT[unit]
+    const score = clamp01(
+      0.6 * (r.accuracy ?? 0) +
+      0.25 * ((r.stars ?? 0) / 3) +
+      0.15 * ((r.attempts ?? 1) <= 1 ? 1 : 0.6) -
+      Math.min(0.2, (r.hints ?? 0) * 0.05)
+    )
+    const prev = dims[dim]?.ability
+    dims[dim] = {
+      dim, label: DIM_LABEL[dim],
+      ability: +(prev == null ? score : 0.55 * prev + 0.45 * score).toFixed(3),
+      last: +score.toFixed(3),
+      lessons: (dims[dim]?.lessons ?? 0) + 1
+    }
+  }
+  for (const d of Object.values(dims)) {
+    d.trend = +(d.last - d.ability).toFixed(3)
+    d.mastery = d.ability >= 0.8 ? 'mastered' : d.ability >= 0.55 ? 'learning' : 'weak'
+  }
+  const types = {}
+  for (const [t, s] of Object.entries(doc.kpStats || {})) {
+    if (!s.attempts) continue
+    types[t] = {
+      attempts: s.attempts, wrong: s.wrong, hints: s.hints,
+      accuracy: +(1 - s.wrong / s.attempts).toFixed(3),
+      weak: s.attempts >= 2 && s.wrong / s.attempts >= 0.4
+    }
+  }
+  const week = now.getTime() - 14 * 86400 * 1000
+  const trains = (doc.training || []).filter((t) => Date.parse(t.ts || 0) >= week)
+  const doneN = trains.filter((t) => t.done).length
+  const att = trains.length ? clamp01(0.5 * (doneN / trains.length) + 0.5 * Math.min(1, doneN / 10)) : null
+  const attention = att == null ? null : {
+    dim: 'attention', label: DIM_LABEL.attention, ability: +att.toFixed(3),
+    sessions: doneN, mastery: att >= 0.8 ? 'mastered' : att >= 0.5 ? 'learning' : 'weak'
+  }
+  return { dims, types, attention, builtAt: nowIso(now) }
+}
+
+/** 动态排题：弱题型（尝试≥2 且错误率≥40%）前置，组内保持原序；测一测段恒固定（星级可比性）。纯函数可单测。 */
+export function adaptivePracticeOrder(doc, lesson) {
+  const base = Array.from({ length: lesson.practice.length }, (_, i) => i)
+  if (!doc?.kpStats) return base
+  const weak = new Set(
+    Object.entries(doc.kpStats)
+      .filter(([, s]) => s.attempts >= 2 && s.wrong / s.attempts >= 0.4)
+      .map(([t]) => t)
+  )
+  if (!weak.size) return base
+  const rank = (i) => (weak.has(lesson.practice[i].type) ? 0 : 1)
+  return base.slice().sort((a, b) => rank(a) - rank(b) || a - b)
+}
+
+/** 训练参数自适应（v1.2.0 首步：舒尔特格数；spotdiff/tracking 参数化留 v2.1）。
+    规则：测评基线（startSize）→ 会员上限（6×6 权益不变）→ 近 7 天 ≥3 次完成且最佳用时达标 → 升一档。
+    达标线为产品调参常量（PAR_SEC），可解释可调。 */
+const SCHULTE_PAR_SEC = { 3: 45, 4: 90, 5: 150, 6: 240 }
+export function trainingParams(doc, now = new Date()) {
+  const member = isMemberDoc(doc, now)
+  const a = doc.assessment
+  let rec = 3
+  let cap = 3
+  if (a && a.done) {
+    cap = (a.startSize ?? 5) >= 5 ? 5 : 4
+    rec = cap
+    if (member) cap = 6
+  }
+  const week = now.getTime() - 7 * 86400 * 1000
+  const recent = (doc.training || []).filter((t) => t.game === 'schulte' && t.done && Date.parse(t.ts || 0) >= week)
+  if (recent.length >= 3) {
+    const best = Math.min(...recent.map((t) => t.metrics?.timeSec ?? Infinity))
+    if (best <= (SCHULTE_PAR_SEC[rec] ?? Infinity)) rec = Math.min(rec + 1, cap)
+  }
+  return { schulte: { recommendedSize: rec, capSize: cap }, parSec: SCHULTE_PAR_SEC }
 }
 
 export function gradeLesson(doc, p, { replay = false, now = new Date() } = {}) {
