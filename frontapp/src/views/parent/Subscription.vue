@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { store, uid, nowIso, toast } from '../../store'
 import { CONFIG } from '../../data/config'
+import { REDEEM_CODES, normalizeCode } from '../../data/codes'
 import { isNative, iapAvailable, iapProducts, iapPurchase } from '../../native/bridge'
 import { track, EV } from '../../track'
 
@@ -11,6 +12,7 @@ const showPay = ref<any>(null)
 const showCancel = ref(false)
 const agreed = ref(false)
 const showAgreement = ref(false)
+const redeemInput = ref('')
 
 const plans = [
   { id: 'monthly', name: '月卡', days: 30, price: CONFIG.prices.monthly, sub: '先试一个月' },
@@ -88,6 +90,46 @@ function cancelRenew() {
   }
   showCancel.value = false
 }
+
+/**
+ * 解锁码兑换（PRD §6.3 / v0.9.3）：
+ * - 每码每档案限用一次（store.redeemedCodes 去重）；
+ * - 会员未过期 → 在现有到期日上叠加天数（保留原套餐与自动续费状态）；
+ * - 非会员/已过期 → 从今日起算，不产生自动续费；
+ * - 兑换码不进支付通道，订单记录以 ¥0 入账便于家长对账。
+ * 原型内置演示码；正式版由服务端签发验证（data/codes.ts 头注）。
+ */
+function redeem() {
+  const code = normalizeCode(redeemInput.value)
+  if (!code) {
+    toast('请输入解锁码')
+    return
+  }
+  const def = REDEEM_CODES.find((c) => normalizeCode(c.code) === code)
+  if (!def) {
+    track(EV.redeemCode, { result: 'invalid' })
+    toast('解锁码不正确，请核对后重新输入')
+    return
+  }
+  if (store.redeemedCodes.includes(code)) {
+    track(EV.redeemCode, { result: 'used' })
+    toast('该解锁码已被使用过啦')
+    return
+  }
+  const wasMember = isMember.value
+  const base = wasMember ? new Date(store.membership!.expiresAt) : new Date()
+  base.setDate(base.getDate() + def.days)
+  store.redeemedCodes.push(code)
+  store.membership = {
+    plan: wasMember ? store.membership!.plan : `redeem-${def.days}d`,
+    expiresAt: base.toISOString(),
+    autoRenew: wasMember ? store.membership!.autoRenew : false
+  }
+  store.orders.unshift({ id: uid(), plan: `解锁码兑换 +${def.days} 天`, amount: 0, ts: nowIso(), status: '兑换成功' })
+  track(EV.redeemCode, { result: 'ok', days: def.days })
+  toast(`🎉 兑换成功 · 会员已延长 ${def.days} 天`)
+  redeemInput.value = ''
+}
 </script>
 
 <template>
@@ -136,6 +178,19 @@ function cancelRenew() {
         自动续费合规提示（PRD P06 / 调研 §2.2）：开通前显著明示续费周期、价格与取消方式；
         到期前 5 日与 1 日提醒；本页内 ≤3 步一键取消；儿童端无任何支付入口。
       </div>
+    </div>
+
+    <!-- 解锁码兑换（营销活动 / 实体卡发放的 CDK；儿童端无此入口） -->
+    <div class="p-card">
+      <h3>🎫 解锁码兑换</h3>
+      <div class="redeem-row">
+        <input v-model="redeemInput" class="input" maxlength="24" placeholder="输入解锁码（忽略大小写与空格）" @keyup.enter="redeem" />
+        <button class="btn btn-primary" @click="redeem">兑换</button>
+      </div>
+      <p class="hint-text" style="margin-top: 8px;">
+        解锁码发放会员天数，与现有会员时长叠加；每码限使用一次。
+        演示码：<b>LEZHI-VIP-7D</b> / <b>LEZHI-VIP-30D</b> / <b>LEZHI-VIP-365D</b>（正式版由服务端签发，此处仅原型展示）。
+      </p>
     </div>
 
     <div class="p-card">

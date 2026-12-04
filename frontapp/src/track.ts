@@ -37,8 +37,9 @@ export const EV = {
   subscribeClick: 'subscribe_click',
   payResult: 'pay_result',
   renewCancel: 'renew_cancel',
-  // 商业化门禁（PRD §6.3/P06）：定价页曝光 / 儿童端会员门曝光 / 监护密码结果（无 PII）
+  // 商业化门禁（PRD §6.3/P06）：定价页曝光 / 儿童端会员门曝光 / 监护密码结果 / 解锁码兑换（无 PII）
   pricingView: 'pricing_view',
   paywallView: 'paywall_view',
-  gatePin: 'gate_pin'
+  gatePin: 'gate_pin',
+  redeemCode: 'redeem_code'
 } as const

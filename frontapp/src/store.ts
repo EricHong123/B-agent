@@ -74,6 +74,7 @@ export interface AppState {
   history: { date: string; usedSec: number; lessons: number; trains: number }[]
   membership: { plan: string; expiresAt: string; autoRenew: boolean } | null
   orders: { id: string; plan: string; amount: number; ts: string; status: string }[]
+  redeemedCodes: string[]
   controlLog: { ts: string; key: string; from: unknown; to: unknown }[]
   deleteRequest: { requestedAt: string; executeAt: string; status: string } | null
   outbox: { id: string; kind: string; payload: unknown; ts: string }[]
@@ -125,6 +126,7 @@ export function defaultState(): AppState {
     history: [],
     membership: null,
     orders: [],
+    redeemedCodes: [],
     controlLog: [],
     deleteRequest: null,
     outbox: [],

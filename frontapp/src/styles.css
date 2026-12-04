@@ -736,3 +736,8 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
   font-size: 13px; color: var(--sub); margin-top: 12px; line-height: 1.7; cursor: pointer;
 }
 .agree-row input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--p-blue, #2f6fd0); flex: none; }
+
+/* ---- 解锁码兑换（P06 商业化补充 v0.9.3） ---- */
+.redeem-row { display: flex; gap: 10px; align-items: stretch; }
+.redeem-row .input { flex: 1; min-width: 0; letter-spacing: 1px; text-transform: uppercase; }
+.redeem-row .btn { flex: none; padding-inline: 18px; }
