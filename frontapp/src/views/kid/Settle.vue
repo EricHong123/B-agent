@@ -14,6 +14,29 @@ const lessonTitle = computed(() => LESSONS.find((l) => l.id === s.value.lessonId
 const nextId = computed(() => nextLessonId())
 // v2.1 P2-02 低屏幕延伸卡：完课生成 10 分钟线下亲子任务（本地内容，离线可用；打卡在家长端）
 const offlineCard = computed(() => LESSONS.find((l) => l.id === s.value.lessonId)?.offlineCard || null)
+// v2.2 P5-02 心情命名卡：每日首次完课展示一次；心情值仅存本设备 localStorage（零上报/不进画像/不跨档案）
+const MOODS = [
+  { id: 'happy', emoji: '😄', label: '开心' },
+  { id: 'calm', emoji: '😌', label: '平静' },
+  { id: 'tired', emoji: '😪', label: '有点累' },
+  { id: 'grumpy', emoji: '😕', label: '不太爽' }
+] as const
+const MOOD_DAY_KEY = 'lezhi_mood_day_v1'
+const MOOD_LOG_KEY = 'lezhi_mood_v1'
+const moodShown = ref(false)
+function logMood(id: string) {
+  const today = new Date().toISOString().slice(0, 10)
+  try {
+    localStorage.setItem(MOOD_DAY_KEY, today)
+    if (id) {
+      const log = JSON.parse(localStorage.getItem(MOOD_LOG_KEY) || '{}')
+      log[today] = id
+      localStorage.setItem(MOOD_LOG_KEY, JSON.stringify(log))
+      speak('记下啦！明天再来聊聊心情吧')
+    }
+  } catch { /* 存储不可用：静默 */ }
+  moodShown.value = false
+}
 // v2.1 P4-01 学习伙伴：完课成长反馈 + 进化庆祝（stage 本地记忆，进化事件埋点无 PII）
 const COMP_STAGE_KEY = 'lezhi_companion_stage_v1'
 const comp = computed(() => computeCompanion((store.lessonRecords || {}) as any, activeDaysOf(store as any)))
@@ -27,6 +50,15 @@ onMounted(() => {
     return
   }
   if (offlineCard.value && !s.value.rejected) track(EV.offlineCardView, { lessonId: s.value.lessonId })
+  // v2.2 P5-02 心情卡：每日首次完课展示一次（仅曝光埋点；心情值零上报）
+  if (!s.value.rejected) {
+    let lastMoodDay = ''
+    try { lastMoodDay = localStorage.getItem(MOOD_DAY_KEY) || '' } catch { /* noop */ }
+    if (lastMoodDay !== new Date().toISOString().slice(0, 10)) {
+      moodShown.value = true
+      track(EV.moodCardView, { lessonId: s.value.lessonId })
+    }
+  }
   // 伙伴进化检测：本地记忆的旧形态 < 当前形态 → 庆祝 + 埋点（首次进入静默存档不庆祝）
   if (!s.value.rejected) {
     let prev = -1
@@ -99,6 +131,15 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
         <div class="oc-foot">完成后，请家长在「家长专区 → 健康学习」里打卡 ✅</div>
       </div>
 
+      <!-- v2.2 P5-02 心情命名卡：每日首次完课偶发一次；心情值仅存本设备，零上报 -->
+      <div v-if="moodShown && !s.rejected" class="mood-card">
+        <div class="md-title">🌈 今天的心情是什么？</div>
+        <div class="md-row">
+          <button v-for="m in MOODS" :key="m.id" class="md-opt" @click="logMood(m.id)">{{ m.emoji }}<span>{{ m.label }}</span></button>
+        </div>
+        <button class="link-btn" @click="logMood('')">今天先不记录</button>
+      </div>
+
       <div class="settle-btns">
         <button v-if="!s.queued && !s.rejected && nextId !== s.lessonId" class="btn btn-teal btn-big" @click="goNext">
           📚 学下一课
@@ -125,6 +166,19 @@ function goNext() { router.replace(`/kid/lesson/${nextId.value}`) }
 .oc-sub { font-size: 12px; color: #5a7a70; margin: 4px 0 8px; }
 .oc-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.9; color: #333; }
 .oc-foot { margin-top: 8px; font-size: 12px; color: #1f7a63; font-weight: 700; }
+/* v2.2 P5-02 心情命名卡 */
+.mood-card {
+  margin: 12px 0 2px; padding: 12px 14px;
+  background: #f3f0ff; border-radius: 16px; text-align: center;
+}
+.md-title { font-size: 13px; font-weight: 900; color: #5b4b9e; }
+.md-row { display: flex; justify-content: center; gap: 10px; margin: 10px 0 6px; }
+.md-opt {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 10px; border: 2px solid #ddd4f7; border-radius: 14px;
+  background: #fff; font-size: 22px; cursor: pointer;
+}
+.md-opt span { font-size: 11px; font-weight: 700; color: #667; }
 /* v2.1 P4-01 学习伙伴反馈行 */
 .companion-line {
   display: flex; align-items: center; justify-content: center; gap: 8px;

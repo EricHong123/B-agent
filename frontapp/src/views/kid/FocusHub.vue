@@ -9,6 +9,7 @@ import { speak } from '../../voice'
 import { track, EV } from '../../track'
 import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
+import BreathAnchor from '../../components/BreathAnchor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,10 +36,17 @@ const totalTrains = computed(() => store.training.filter((t) => t.done && !t.ass
 const schulteCapped = computed(() => used('schulte') >= capOf('schulte'))
 const visualCapped = computed(() => used('spotdiff') >= capOf('spotdiff') && used('tracking') >= capOf('tracking'))
 
+// v2.2 P5-01 课前/训前呼吸锚：热身同享 30 秒「跟乐乐呼吸」（可跳过；跳过率埋点为运营指标）
+const breathWarmTarget = ref('')
+function pushWarmup(g: string) {
+  breathWarmTarget.value = ''
+  router.push(g === 'schulte' ? '/kid/schulte?task=warmup' : `/kid/visual?task=warmup&tab=${g}`)
+}
 function goWarmup() {
   if (!trainQuotaLeft()) { openGate(); return }
   const g = plan.value.game
-  router.push(g === 'schulte' ? '/kid/schulte?task=warmup' : `/kid/visual?task=warmup&tab=${g}`)
+  track(EV.breathAnchorShow, { lessonId: `warmup_${g}` })
+  breathWarmTarget.value = g
 }
 function goSchulte() {
   if (!trainQuotaLeft()) { openGate(); return }
@@ -133,6 +141,13 @@ onMounted(() => {
         <button class="btn btn-ghost btn-big" @click="router.push('/kid/assessment')">查看测评结果</button>
       </template>
     </div>
+
+    <!-- v2.2 P5-01 训前呼吸锚（30 秒，可跳过） -->
+    <BreathAnchor
+      v-if="breathWarmTarget"
+      @done="pushWarmup(breathWarmTarget)"
+      @skip="track(EV.breathAnchorSkip, { lessonId: `warmup_${breathWarmTarget}` }); pushWarmup(breathWarmTarget)"
+    />
 
     <UnlockGate :show="gate" reason="daily" @close="gate = false" />
     <KidNav active="focus" />

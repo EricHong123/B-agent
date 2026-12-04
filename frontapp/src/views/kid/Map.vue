@@ -11,6 +11,7 @@ import { track, EV } from '../../track'
 import KidNav from '../../components/KidNav.vue'
 import UnlockGate from '../../components/UnlockGate.vue'
 import Companion from '../../components/Companion.vue'
+import BreathAnchor from '../../components/BreathAnchor.vue'
 import { STICKERS, earnedStickerIds } from '../../sticker'
 import { backendOnline, apiCall } from '../../backendClient'
 
@@ -58,6 +59,16 @@ function lessonQuotaLeft(): boolean {
   return member.value || store.daily.lessonsDone < CONFIG.freeTier.lessonsPerDay
 }
 
+// v2.2 P5-01 课前呼吸锚：门禁全部通过后再展示（不打扰被拦截用户），可跳过
+const breathFor = ref('')
+function goLesson(id: string) {
+  breathFor.value = ''
+  router.push(`/kid/lesson/${id}`)
+}
+function onBreathSkip(id: string) {
+  track(EV.breathAnchorSkip, { lessonId: id })
+  goLesson(id)
+}
 function openLesson(id: string) {
   const l = LESSONS.find((x) => x.id === id)
   if (l && !unitOpen(l.unit)) { openGate('member'); return }
@@ -71,7 +82,8 @@ function openLesson(id: string) {
     openGate('daily')
     return
   }
-  router.push(`/kid/lesson/${id}`)
+  track(EV.breathAnchorShow, { lessonId: id })
+  breathFor.value = id
 }
 
 function startToday() {
@@ -200,6 +212,9 @@ onMounted(() => {
       </div>
       <div class="st-hint">完成 U1 课程点亮贴纸 · 点一点听乐乐夸夸你</div>
     </div>
+
+    <!-- v2.2 P5-01 课前呼吸锚（30 秒，可跳过；跳过率埋点为运营指标） -->
+    <BreathAnchor v-if="breathFor" @done="goLesson(breathFor)" @skip="onBreathSkip(breathFor)" />
 
     <UnlockGate :show="gate.show" :reason="gate.reason" @close="gate.show = false" />
     <KidNav active="map" />

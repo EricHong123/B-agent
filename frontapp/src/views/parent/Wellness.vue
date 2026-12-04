@@ -31,6 +31,33 @@ function toggleCheck(id: string) {
   try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(next)) } catch { /* 存储满：本次会话内仍生效 */ }
 }
 
+// ---- v2.2 P5-02 心情天气：儿童端心情命名的本地叙述性聚合 ----
+// 合规红线：心情值仅存儿童侧本设备（lezhi_mood_v1），不进画像、不跨档案、零云端上传；
+// 展示为天气隐喻叙述（非诊断），持续低落引导与家长沟通。
+const MOOD_WEATHER: Record<string, { emoji: string; label: string }> = {
+  happy: { emoji: '🌞', label: '晴天' },
+  calm: { emoji: '⛅', label: '多云转晴' },
+  tired: { emoji: '🌧️', label: '小雨' },
+  grumpy: { emoji: '⛈️', label: '雷雨' }
+}
+const moodWeek = computed(() => {
+  let log: Record<string, string> = {}
+  try { log = JSON.parse(localStorage.getItem('lezhi_mood_v1') || '{}') } catch { return [] }
+  const days: string[] = []
+  for (let i = 6; i >= 0; i--) days.push(new Date(Date.now() - i * 86400 * 1000).toISOString().slice(0, 10))
+  return days.filter((d) => log[d] && MOOD_WEATHER[log[d]]).map((d) => ({ date: d, ...MOOD_WEATHER[log[d]] }))
+})
+const moodNarrative = computed(() => {
+  const list = moodWeek.value
+  if (list.length < 2) return ''
+  const counts: Record<string, number> = {}
+  for (const m of list) counts[m.label] = (counts[m.label] || 0) + 1
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0]
+  const gloomy = list.filter((m) => m.label === '小雨' || m.label === '雷雨').length
+  return `最近 7 天有 ${list.length} 天记录了心情，最常见的是「${top}」。` +
+    (gloomy >= 2 ? '有几天下雨打雷也正常——如果连续几天都不开心，不妨和孩子聊聊学校里的事。' : '整体状态不错，继续保持就好。')
+})
+
 const state = ref<any>(null) // /state：controls/daily/controlLog/guardLog（服务端权威）
 const report = ref<any>(null) // /report 本周窗口 + streak
 
@@ -132,6 +159,16 @@ onMounted(() => {
       <div class="hint-text" style="margin-top: 8px;">
         已打卡 {{ checkedCount }}/{{ offlineCards.length }} 张 · 每张卡 = 一次 10 分钟的屏幕外亲子时光
       </div>
+    </div>
+
+    <!-- 心情天气（v2.2 P5-02：本地记录叙述性聚合；不进画像、零上传） -->
+    <div v-if="moodWeek.length" class="p-card">
+      <h3>心情天气（近 7 天）</h3>
+      <div class="order-row" style="flex-wrap: wrap; gap: 6px;">
+        <span v-for="m in moodWeek" :key="m.date" :title="m.date">{{ m.emoji }}</span>
+      </div>
+      <div class="hint-text" style="margin-top: 8px;">{{ moodNarrative || '记录还不满两天，再等等就有小结啦。' }}</div>
+      <div class="hint-text" style="margin-top: 4px;">心情记录只保存在这台设备上，不会上传，也不会进入学习画像。</div>
     </div>
 
     <!-- 护栏配置 -->
