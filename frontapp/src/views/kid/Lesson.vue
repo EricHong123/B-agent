@@ -1,0 +1,203 @@
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { LESSONS } from '../../data/lessons'
+import { store, uid, nowIso, toast } from '../../store'
+import { submitLessonResult } from '../../api'
+import { speak, sfx } from '../../voice'
+import QuestionCard from '../../components/QuestionCard.vue'
+import KidTopBar from '../../components/KidTopBar.vue'
+
+const route = useRoute()
+const router = useRouter()
+const lesson = computed(() => LESSONS.find((l) => l.id === route.params.id) || LESSONS[0])
+
+type Stage = 'story' | 'introQ' | 'teach' | 'practice' | 'test' | 'submitting'
+const stage = ref<Stage>('story')
+const storyLine = ref(0)
+const teachStep = ref(0)
+const qIndex = ref(0)
+const startedTs = ref(Date.now())
+const startedAt = ref(nowIso())
+const stats = ref({ practiceFirstTry: 0, practiceTotal: 0, testCorrect: 0, testTotal: 0, hints: 0 })
+const showExit = ref(false)
+
+const stageKeys: Stage[] = ['story', 'introQ', 'teach', 'practice', 'test', 'submitting']
+const dotIndex = computed(() => {
+  const s = stage.value === 'introQ' ? 'story' : stage.value
+  const idx = stageKeys.indexOf(s as Stage)
+  if (idx <= 1) return 0
+  if (idx === 2) return 1
+  if (idx === 3) return 2
+  return 3
+})
+
+const currentQ = computed(() => {
+  const l = lesson.value
+  if (stage.value === 'introQ') return l.introQ
+  if (stage.value === 'practice') return l.practice[qIndex.value]
+  if (stage.value === 'test') return l.test[qIndex.value]
+  return null
+})
+
+onMounted(() => {
+  speak(`我们一起来学：${lesson.value.title}`)
+})
+
+function storyNext() {
+  if (storyLine.value < lesson.value.story.lines.length - 1) {
+    storyLine.value += 1
+    sfx('click')
+    speak(lesson.value.story.lines[storyLine.value])
+  } else {
+    stage.value = 'introQ'
+  }
+}
+function introDone() {
+  stage.value = 'teach'
+  teachStep.value = 0
+  speak('一起看一看是怎么变的')
+}
+function teachNext() {
+  if (teachStep.value < lesson.value.teach.length - 1) {
+    teachStep.value += 1
+    sfx('click')
+    speak(lesson.value.teach[teachStep.value].text)
+  } else {
+    stage.value = 'practice'
+    qIndex.value = 0
+    speak('练习时间！')
+  }
+}
+function practiceDone(r: any) {
+  stats.value.practiceTotal += 1
+  if (r.firstTryCorrect) stats.value.practiceFirstTry += 1
+  if (r.usedHint) stats.value.hints += 1
+  if (qIndex.value < lesson.value.practice.length - 1) {
+    qIndex.value += 1
+    return
+  }
+  stage.value = 'test'
+  qIndex.value = 0
+  speak('小测试时间，展示一下学到的本领！')
+}
+function testDone(r: any) {
+  stats.value.testTotal += 1
+  if (r.firstTryCorrect) stats.value.testCorrect += 1
+  if (r.usedHint) stats.value.hints += 1
+  if (qIndex.value < lesson.value.test.length - 1) {
+    qIndex.value += 1
+    return
+  }
+  finish()
+}
+
+async function finish() {
+  stage.value = 'submitting'
+  const durationSec = Math.round((Date.now() - startedTs.value) / 1000)
+  const payload = {
+    clientRunId: uid(),
+    lessonId: lesson.value.id,
+    configVersion: 1,
+    startedAt: startedAt.value,
+    finishedAt: nowIso(),
+    durationSec,
+    practiceFirstTryCorrect: stats.value.practiceFirstTry,
+    practiceTotal: stats.value.practiceTotal,
+    testCorrect: stats.value.testCorrect,
+    testTotal: stats.value.testTotal,
+    hints: stats.value.hints
+  }
+  const res: any = await submitLessonResult(payload)
+  if (res && res.queued) {
+    store.lastSettle = { queued: true, lessonId: payload.lessonId }
+    toast('网络不可用，成绩将在联网后自动同步')
+  } else if (res && res.accepted === false) {
+    store.lastSettle = { queued: false, lessonId: payload.lessonId, rejected: true, reason: res.reason }
+    toast('成绩未记录，稍后可以再试一次')
+  } else {
+    store.lastSettle = {
+      queued: false,
+      lessonId: payload.lessonId,
+      stars: res.stars,
+      coins: res.coins,
+      warmupBonus: !!res.warmupBonus,
+      newBadges: res.newBadges || [],
+      synced: true
+    }
+  }
+  router.replace('/kid/settle')
+}
+
+function listen() {
+  const l = lesson.value
+  if (stage.value === 'story') speak(l.story.lines[storyLine.value])
+  else if (stage.value === 'teach') speak(l.teach[teachStep.value].text)
+  else if (currentQ.value) speak(currentQ.value.prompt)
+}
+</script>
+
+<template>
+  <div class="page">
+    <KidTopBar :title="`${lesson.title}`" @exit="showExit = true" />
+
+    <div class="stage-dots">
+      <span v-for="i in 4" :key="i" class="dot" :class="{ on: dotIndex >= i - 1 }"></span>
+    </div>
+    <div class="center-note" style="margin-top: -8px;">
+      {{ stage === 'story' || stage === 'introQ' ? '认一认' : stage === 'teach' ? '学一学' : stage === 'practice' ? '练一练' : stage === 'test' ? '测一测' : '结算中' }}
+    </div>
+
+    <!-- 认：故事引入 -->
+    <div v-if="stage === 'story'" class="card story-card">
+      <div class="story-scene">{{ lesson.story.scene.join(' ') }}</div>
+      <div class="story-line">{{ lesson.story.lines[storyLine] }}</div>
+      <button class="btn btn-primary btn-big" @click="storyNext">
+        {{ storyLine < lesson.story.lines.length - 1 ? '继续 ▶' : '开始小互动 ▶' }}
+      </button>
+    </div>
+
+    <!-- 认：互动题（不计分） -->
+    <QuestionCard v-else-if="stage === 'introQ' && currentQ" :q="currentQ" mode="intro" @done="introDone" />
+
+    <!-- 学：演示步骤 -->
+    <div v-else-if="stage === 'teach'" class="card teach-card">
+      <div class="teach-emoji" :class="'anim-' + (lesson.teach[teachStep].anim || 'pop')" :key="teachStep">
+        {{ lesson.teach[teachStep].emoji }}
+      </div>
+      <div class="teach-text">{{ lesson.teach[teachStep].text }}</div>
+      <button class="btn btn-primary btn-big" @click="teachNext">
+        {{ teachStep < lesson.teach.length - 1 ? '下一步 ▶' : '开始练习 ▶' }}
+      </button>
+    </div>
+
+    <!-- 练 / 测 -->
+    <QuestionCard
+      v-else-if="(stage === 'practice' || stage === 'test') && currentQ"
+      :key="stage + qIndex"
+      :q="currentQ"
+      :mode="stage === 'practice' ? 'practice' : 'test'"
+      @done="stage === 'practice' ? practiceDone($event) : testDone($event)"
+    />
+
+    <!-- 提交中 -->
+    <div v-else-if="stage === 'submitting'" class="card" style="text-align: center;">
+      <div class="spinner"></div>
+      <p class="hint-text">正在记录你的成绩…</p>
+    </div>
+
+    <button class="listen-btn" title="再听一遍" @click="listen">🔊</button>
+
+    <!-- 退出确认（单课原子性：进度回滚） -->
+    <div v-if="showExit" class="modal-mask" @click.self="showExit = false">
+      <div class="modal-card" style="text-align: center;">
+        <h3>要离开这一课吗？</h3>
+        <p class="hint-text">现在离开的话，这一课的进度会回到起点哦。</p>
+        <div style="display: flex; gap: 10px; margin-top: 14px;">
+          <button class="btn btn-ghost" style="flex: 1;" @click="showExit = false">继续学习</button>
+          <button class="btn btn-danger" style="flex: 1;" @click="router.back()">离开</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

@@ -1,0 +1,93 @@
+import { reactive } from 'vue'
+import { store, ensureDailyRoll } from './store'
+
+// 模拟「原生壳」的时长管控（PRD §3.1）：
+// 生产实现应由原生层保障（Unity 崩溃/被杀仍计费拦截）；原型用全局 interval 模拟。
+export const guard = reactive({
+  sessionSec: 0,
+  sessionLimitSec: 1200,
+  dayLimitSec: 2400,
+  lock: null as null | 'session' | 'daily' | 'curfew',
+  eyeCare: false,
+  eyeCountdown: 0
+})
+
+let started = false
+let eyeSec = 0
+let timer: number | null = null
+
+function limits() {
+  const c = store.controls
+  const k = c.demoMode ? 0.1 : 1
+  return {
+    session: Math.max(30, c.sessionLimitMin * 60 * k),
+    day: Math.max(60, c.dailyLimitMin * 60 * k),
+    eye: Math.max(30, c.eyeCareMin * 60 * k)
+  }
+}
+
+function inCurfew(): boolean {
+  const c = store.controls
+  if (!c.curfewEnabled || c.demoMode) return false
+  const now = new Date()
+  const hm = now.getHours() * 60 + now.getMinutes()
+  const [sh, sm] = c.curfewStart.split(':').map(Number)
+  const [eh, em] = c.curfewEnd.split(':').map(Number)
+  return hm < sh * 60 + sm || hm >= eh * 60 + em
+}
+
+function tick(): void {
+  ensureDailyRoll()
+  const L = limits()
+  guard.sessionLimitSec = L.session
+  guard.dayLimitSec = L.day
+  const counting = store.currentSide === 'kid' && document.visibilityState === 'visible' && !guard.lock
+  if (!counting) return
+  guard.sessionSec += 1
+  store.daily.usedSec += 1
+  eyeSec += 1
+  if (inCurfew()) {
+    guard.lock = 'curfew'
+  } else if (store.daily.usedSec >= L.day) {
+    guard.lock = 'daily'
+  } else if (guard.sessionSec >= L.session) {
+    guard.lock = 'session'
+  } else if (!guard.eyeCare && eyeSec >= L.eye) {
+    guard.eyeCare = true
+    guard.eyeCountdown = store.controls.demoMode ? 5 : 20
+  }
+  if (guard.eyeCare) {
+    guard.eyeCountdown -= 1
+    if (guard.eyeCountdown <= 0) {
+      guard.eyeCare = false
+      eyeSec = 0
+    }
+  }
+}
+
+export function startGuard(): void {
+  if (started) return
+  started = true
+  timer = window.setInterval(tick, 1000)
+  document.addEventListener('visibilitychange', tick)
+}
+
+export function endSession(): void {
+  guard.sessionSec = 0
+  eyeSec = 0
+  store.daily.sessions += 1
+  const L = limits()
+  guard.lock = store.daily.usedSec >= L.day ? 'daily' : null
+}
+
+export function dismissEyeCare(): void {
+  guard.eyeCare = false
+  eyeSec = 0
+}
+
+export function demoResetToday(): void {
+  store.daily.usedSec = 0
+  guard.sessionSec = 0
+  eyeSec = 0
+  guard.lock = null
+}

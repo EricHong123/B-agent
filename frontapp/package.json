@@ -1,0 +1,21 @@
+{
+  "name": "lezhi-lelexue-frontapp",
+  "private": true,
+  "version": "0.9.0",
+  "type": "module",
+  "description": "乐智乐学 MVP 前端原型（Vue 3 + TypeScript + Vite）—— 实现 plans/lezhi-lelexue-mvp-prd.md 的儿童端 C01-C10 与家长端 P01-P08",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173"
+  },
+  "dependencies": {
+    "vue": "^3.4.27",
+    "vue-router": "^4.3.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.4",
+    "typescript": "^5.4.5",
+    "vite": "^5.2.11"
+  }
+}
