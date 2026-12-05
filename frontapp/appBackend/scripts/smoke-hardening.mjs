@@ -157,7 +157,7 @@ ok('未知 ops 路径 → 404', nf.status === 404, String(nf.status))
 const badJson = await fetch(B + '/ops/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' }).catch(() => null)
 ok('畸形 JSON 请求体不 5xx', badJson ? badJson.status < 500 : true, badJson ? String(badJson.status) : 'n/a')
 const noBody = await req('POST', '/ops/login', {})
-ok('空请求体登录 → 401 而非 5xx', noBody.status === 401, String(noBody.status))
+ok('空请求体登录 → 明确拒绝/锁定（401/423），非 5xx', noBody.status === 401 || noBody.status === 423, String(noBody.status))
 const hz = await req('GET', '/healthz')
 ok('healthz 可用', hz.status === 200, String(hz.status))
 

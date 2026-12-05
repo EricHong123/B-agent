@@ -5,7 +5,8 @@
 // 1) 会话单一真源：token 保存在模块级变量，localStorage 仅作「刷新后恢复」的旁路持久化。
 //    此前读取顺序是「内存 → localStorage」，一旦 localStorage 在页面加载时被清空
 //    （预览 iframe 的存储隔离 / PWA Service Worker 抢占 / 隐私模式），会话即丢失并被弹回登录页。
-// 2) 只有服务端明确返回 401 才判定会话失效；网络抖动、5xx、存储异常一律不清会话。
+// 2) 仅非 /login 接口的 401 且请求 token 仍为当前会话时才登出；迟到的旧会话 401 不得清掉新登录。
+//    网络抖动、5xx、存储异常一律不清会话。
 // 3) 跨标签页同步（storage 事件）+ 诊断链路（页面右下角可查，便于定位再次出现的退出原因）。
 const OPS_TOKEN_KEY = 'lezhi_ops_token_v1'
 
@@ -130,8 +131,10 @@ export async function opsCall(path: string, opts: { method?: string; body?: unkn
     let data: any = null
     try { data = await r.json() } catch { /* 空响应体 */ }
     note(`${method} ${path} → ${r.status}`)
-    // 仅 401 判定会话失效；网络错误/5xx 不清会话（避免误登出）
-    if (r.status === 401 && method !== '/login') clearOpsToken()
+    // 仅受保护接口的 401 判定会话失效；网络错误/5xx 不清会话（避免误登出）。
+    // 401 必须属于发起该请求时的 token：旧会话的迟到响应不得清掉刚登录的新会话。
+    // 登录白名单按 path 判断，method 是 GET/POST，不是路由路径。
+    if (r.status === 401 && path !== '/login' && opsToken() === t) clearOpsToken()
     return { ok: r.ok, status: r.status, data }
   } catch (e: any) {
     note(`${method} ${path} → 网络失败（${e?.message || 'unknown'}），保留会话`)

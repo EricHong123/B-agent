@@ -1,4 +1,4 @@
-// e2e-ops-mount.mjs — 运营后台真实 DOM 挂载测试（v1.13.5）
+// e2e-ops-mount.mjs — 运营后台真实 DOM 挂载测试（v1.15.1：真实登录表单 + 页面渲染）
 // 用 jsdom + 真实 Vue 运行时挂载 /admin 全套页面，fetch 直连真后端，
 // 断言渲染后的 DOM 中确实出现内容（而非空白）。这是「页面白屏」类缺陷的回归网。
 //
@@ -141,7 +141,7 @@ async function loadTS(relPath) {
 console.log('== 0) 编译并加载 ops 页面组件 ==')
 const comps = {}
 let loadOK = true
-for (const n of ['Layout', 'Dashboard', 'Users', 'Orders', 'Revenue', 'Codes', 'Reports', 'Retention', 'Admins']) {
+for (const n of ['Login', 'Layout', 'Dashboard', 'Users', 'Orders', 'Revenue', 'Codes', 'Reports', 'Retention', 'Admins']) {
   try {
     comps[n] = await loadSFC(`../src/views/ops/${n}.vue`)
     ok(`${n}.vue 编译加载`, !!comps[n])
@@ -152,17 +152,177 @@ for (const n of ['Layout', 'Dashboard', 'Users', 'Orders', 'Revenue', 'Codes', '
 }
 if (!loadOK) { console.log('\nRESULT: 组件编译失败，终止'); process.exit(1) }
 
-console.log('== 1) 登录并写入会话 ==')
-const lg = await nodeFetch(`${BASE}/api/ops/login`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ username: 'admin', password: 'lezhi-ops-2026' })
-}).then((r) => r.json())
-ok('登录拿到 token', !!lg?.token)
-if (!lg?.token) { console.log(`\nRESULT: ${pass} passed, ${fail} failed`); process.exit(1) }
+console.log('== 1) 真实登录表单 → /me 校验 → 概览 ==')
 const clientMod = await loadTS('../src/opsClient.ts')
-clientMod.saveOpsToken(lg.token)
-ok('会话写入后可读回', clientMod.opsToken() === lg.token)
+clientMod.clearOpsToken()
+const loginRouter = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/admin/login', component: comps.Login },
+    {
+      path: '/admin', component: comps.Layout,
+      children: [
+      { path: '', redirect: '/admin/dashboard' },
+      { path: 'dashboard', component: comps.Dashboard },
+      { path: 'users', component: comps.Users },
+      { path: 'orders', component: comps.Orders },
+      { path: 'revenue', component: comps.Revenue },
+      { path: 'codes', component: comps.Codes },
+      { path: 'reports', component: comps.Reports },
+      { path: 'retention', component: comps.Retention },
+      { path: 'admins', component: comps.Admins }
+      ]
+    }
+  ]
+})
+const loginHost = window.document.createElement('div')
+window.document.body.appendChild(loginHost)
+await loginRouter.push('/admin/login')
+await loginRouter.isReady()
+const loginApp = vue.createApp({ render: () => vue.h(RouterView) })
+loginApp.use(loginRouter)
+const loginErrors = []
+loginApp.config.errorHandler = (e) => loginErrors.push(e?.message || String(e))
+loginApp.mount(loginHost)
+await new Promise((r) => setTimeout(r, 100))
+const loginInputs = loginHost.querySelectorAll('input')
+ok('登录表单含用户名/密码输入', loginInputs.length === 2, `inputs=${loginInputs.length}`)
+if (loginInputs.length === 2) {
+  loginInputs[0].value = 'admin'
+  loginInputs[0].dispatchEvent(new window.Event('input', { bubbles: true }))
+  loginInputs[1].value = 'lezhi-ops-2026'
+  loginInputs[1].dispatchEvent(new window.Event('input', { bubbles: true }))
+  loginHost.querySelector('button.ops-btn')?.click()
+}
+await new Promise((r) => setTimeout(r, 1500))
+ok('登录成功后跳转 /admin/dashboard', loginRouter.currentRoute.value.path === '/admin/dashboard', loginRouter.currentRoute.value.path)
+ok('登录后会话 token 保留', !!clientMod.opsToken())
+ok('登录后概览 DOM 已出现', loginHost.innerHTML.includes('累计营收'), loginHost.innerHTML.slice(0, 160))
+ok('登录与挂载无 Vue 异常', loginErrors.length === 0, loginErrors.join(' | '))
+loginApp.unmount()
+loginHost.remove()
+
+console.log('== 1.5) 旧会话迟到 401 不得踢掉新登录 ==')
+const realFetch = globalThis.fetch
+let oldMeStarted = false
+let releaseOldMe
+const fakeResponse = (status, data = {}) => ({ status, ok: status >= 200 && status < 300, json: async () => data })
+globalThis.fetch = (input, init = {}) => {
+  const auth = init.headers?.Authorization || ''
+  if (input === '/api/ops/me' && auth === 'Bearer old-session') {
+    oldMeStarted = true
+    return new Promise((resolve) => { releaseOldMe = () => resolve(fakeResponse(401, { reason: 'unauthorized' })) })
+  }
+  // 旧 dashboard 请求也不能抢先清掉 token；只让旧 /me 的迟到 401 触发竞态。
+  if (auth === 'Bearer old-session' && input === '/api/ops/overview') return Promise.resolve(fakeResponse(200, { users: 1, revenue: 0 }))
+  if (auth === 'Bearer old-session' && String(input).startsWith('/api/ops/trend')) return Promise.resolve(fakeResponse(200, { trend: [] }))
+  return realFetch(input, init)
+}
+clientMod.saveOpsToken('old-session')
+const raceRouter = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/admin/login', component: comps.Login },
+    { path: '/admin', component: comps.Layout, children: [
+      { path: '', redirect: '/admin/dashboard' },
+      { path: 'dashboard', component: comps.Dashboard },
+      { path: 'users', component: comps.Users },
+      { path: 'orders', component: comps.Orders },
+      { path: 'revenue', component: comps.Revenue },
+      { path: 'codes', component: comps.Codes },
+      { path: 'reports', component: comps.Reports },
+      { path: 'retention', component: comps.Retention },
+      { path: 'admins', component: comps.Admins }
+    ] }
+  ]
+})
+const raceHost = window.document.createElement('div')
+window.document.body.appendChild(raceHost)
+await raceRouter.push('/admin/dashboard')
+await raceRouter.isReady()
+const raceApp = vue.createApp({ render: () => vue.h(RouterView) })
+raceApp.use(raceRouter)
+raceApp.mount(raceHost)
+await new Promise((r) => setTimeout(r, 100))
+ok('旧 token 的 /me 校验保持挂起', oldMeStarted)
+clientMod.clearOpsToken()
+await raceRouter.push('/admin/login')
+await new Promise((r) => setTimeout(r, 50))
+const raceInputs = raceHost.querySelectorAll('input')
+if (raceInputs.length === 2) {
+  raceInputs[0].value = 'admin'
+  raceInputs[0].dispatchEvent(new window.Event('input', { bubbles: true }))
+  raceInputs[1].value = 'lezhi-ops-2026'
+  raceInputs[1].dispatchEvent(new window.Event('input', { bubbles: true }))
+  raceHost.querySelector('button.ops-btn')?.click()
+}
+await new Promise((r) => setTimeout(r, 1500))
+const freshToken = clientMod.opsToken()
+ok('旧会话挂起期间仍可完成新登录', !!freshToken && raceRouter.currentRoute.value.path === '/admin/dashboard', raceRouter.currentRoute.value.path)
+if (releaseOldMe) releaseOldMe()
+await new Promise((r) => setTimeout(r, 250))
+ok('旧 /me 的迟到 401 不会清新 token', !!freshToken && clientMod.opsToken() === freshToken)
+ok('迟到 401 不会把新页面踢回登录', raceRouter.currentRoute.value.path === '/admin/dashboard', raceRouter.currentRoute.value.path)
+raceApp.unmount()
+raceHost.remove()
+globalThis.fetch = realFetch
+
+console.log('== 1.6) 无会话页面发出的迟到 401 不得清新登录 ==')
+const delegateFetch = globalThis.fetch
+const pendingAnonymous = []
+globalThis.fetch = (input, init = {}) => {
+  const auth = init.headers?.Authorization || ''
+  if (!auth && (input === '/api/ops/overview' || String(input).startsWith('/api/ops/trend'))) {
+    return new Promise((resolve) => pendingAnonymous.push(() => resolve(fakeResponse(401, { reason: 'unauthorized' }))))
+  }
+  return delegateFetch(input, init)
+}
+clientMod.clearOpsToken()
+const anonRouter = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/admin/login', component: comps.Login },
+    { path: '/admin', component: comps.Layout, children: [
+      { path: '', redirect: '/admin/dashboard' },
+      { path: 'dashboard', component: comps.Dashboard },
+      { path: 'users', component: comps.Users },
+      { path: 'orders', component: comps.Orders },
+      { path: 'revenue', component: comps.Revenue },
+      { path: 'codes', component: comps.Codes },
+      { path: 'reports', component: comps.Reports },
+      { path: 'retention', component: comps.Retention },
+      { path: 'admins', component: comps.Admins }
+    ] }
+  ]
+})
+const anonHost = window.document.createElement('div')
+window.document.body.appendChild(anonHost)
+await anonRouter.push('/admin/dashboard')
+await anonRouter.isReady()
+const anonApp = vue.createApp({ render: () => vue.h(RouterView) })
+anonApp.use(anonRouter)
+anonApp.mount(anonHost)
+await new Promise((r) => setTimeout(r, 100))
+ok('无 token 的概览/趋势请求先挂起', pendingAnonymous.length === 2, `pending=${pendingAnonymous.length}`)
+ok('无会话后台入口回到登录页', anonRouter.currentRoute.value.path === '/admin/login', anonRouter.currentRoute.value.path)
+const anonInputs = anonHost.querySelectorAll('input')
+if (anonInputs.length === 2) {
+  anonInputs[0].value = 'admin'
+  anonInputs[0].dispatchEvent(new window.Event('input', { bubbles: true }))
+  anonInputs[1].value = 'lezhi-ops-2026'
+  anonInputs[1].dispatchEvent(new window.Event('input', { bubbles: true }))
+  anonHost.querySelector('button.ops-btn')?.click()
+}
+await new Promise((r) => setTimeout(r, 1500))
+const anonFresh = clientMod.opsToken()
+ok('匿名旧请求仍挂起时新登录成功', !!anonFresh && anonRouter.currentRoute.value.path === '/admin/dashboard', anonRouter.currentRoute.value.path)
+for (const finish of pendingAnonymous) finish()
+await new Promise((r) => setTimeout(r, 250))
+ok('匿名旧请求迟到 401 不清新 token', !!anonFresh && clientMod.opsToken() === anonFresh)
+ok('匿名迟到 401 不把后台踢回登录页', anonRouter.currentRoute.value.path === '/admin/dashboard', anonRouter.currentRoute.value.path)
+anonApp.unmount()
+anonHost.remove()
+globalThis.fetch = delegateFetch
 
 console.log('== 2) 真实挂载各页面，断言 DOM 有内容 ==')
 const router = createRouter({

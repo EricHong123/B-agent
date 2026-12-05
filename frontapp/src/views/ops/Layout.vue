@@ -70,7 +70,15 @@ async function fetchMe() {
   }
   ready.value = false
   if (r.status === 401) {
-    // 会话确实失效：清会话并回登录页（这是唯一的自动登出路径）
+    // 若请求发出后已完成新登录，旧请求的迟到 401 不得登出新会话。
+    // opsCall 本身也按请求 token 做条件清理；这里同步保护页面跳转，避免旧 Layout 把新页面踢回登录。
+    const currentToken = opsToken()
+    if (currentToken && currentToken !== token) {
+      note('旧会话校验迟到 401；保留新会话并重新验证')
+      void fetchMe()
+      return
+    }
+    // 当前 token 仍是发起请求的 token（或已被 opsCall 判失效清除）：回到登录页。
     clearOpsToken()
     router.replace('/admin/login')
     return
@@ -111,7 +119,7 @@ function logout() {
 <template>
   <div class="ops-layout">
     <aside class="ops-side">
-      <div class="ops-logo">乐智乐学<small>运营管理平台 v1.15</small></div>
+      <div class="ops-logo">乐智乐学<small>运营管理平台 v1.15.1</small></div>
       <nav class="ops-nav">
         <router-link v-for="n in visibleNavs" :key="n.path" :to="n.path" :class="{ on: route.path === n.path }">{{ n.label }}</router-link>
       </nav>

@@ -76,6 +76,9 @@ console.log('== 2) 逐题判分（服务端裁决，不信任客户端分数）=
 
 console.log('== 2.5) 幂等键缺失不得污染后续请求（v1.14.1 缺陷回归）==')
 {
+  // 固定测试档案的学习日，保证周末/时区变化不会让“合法提交”被 outside_week 拦截。
+  const policy = await req('PUT', '/controls', { token: T, body: { controls: { curfewEnabled: false, weeklyDays: [0, 1, 2, 3, 4, 5, 6] } } })
+  ok('测试用户全周可学习（消除星期依赖）', policy.data?.ok === true, JSON.stringify(policy.data).slice(0, 100))
   // 缺陷背景：dupCheck 曾把 undefined 当键写入，导致不带 clientRunId 的后续请求
   // 全部被判为重复并返回上一次的缓存响应（不同课题互相污染）。
   const a1 = await req('POST', '/lessons/submit', { token: T, body: { lessonId: 'no_such_lesson_a', answers: [0], durationSec: 60 } })

@@ -37,6 +37,9 @@ async function register(phone, pin) {
   const t = v.data.token
   const g = await j(`${B}/auth/guardian`, { method: 'POST', headers: auth(t), body: JSON.stringify({ pin }) })
   if (!g.data?.ok) console.log(`  (guardian ${phone}: ${JSON.stringify(g.data)})`)
+  // 固定冒烟用户的学习日配置，避免周末/本地时区把结算误判为 not_a_study_day。
+  const controls = await j(`${B}/controls`, { method: 'PUT', headers: auth(t), body: JSON.stringify({ controls: { curfewEnabled: false, weeklyDays: [0, 1, 2, 3, 4, 5, 6] } }) })
+  if (!controls.data?.ok) throw new Error(`register(${phone}) controls=${JSON.stringify(controls.data)}`)
   return t
 }
 const runId = (n) => `smoke_${n}_${Date.now().toString(36)}`

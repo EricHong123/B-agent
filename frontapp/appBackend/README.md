@@ -98,6 +98,7 @@ appBackend/
 | POST | `/api/ops/change-password` | 登录 | 改密（≥8 位；清 mustChangePass） |
 
 > 审计：codes/admins 全部写操作留 `db.ops.auditLog`（环形 500，无 PII）。角色：owner 全量 / finance 订单·营收·报表 / ops 用户·授权码·报表 / support 用户·订单·概览。
+> **会话 401 分流（v1.15.1）**：仅非 `/login` 接口返回 401 才可能清除 ops token，且只有请求携带的 token 仍是当前 token 时才清除；旧会话请求迟到的 401 不得踢掉新登录。网络错误与 5xx 不清会话；白名单按 `path` 判断，不能拿 HTTP `method` 比较。
 > **导出合规（v1.14.0）**：CSV 仅含脱敏手机号（完整号码只作服务端检索条件，永不进导出文件）；导出动作本身留审计（`export.users` / `export.orders`，记行数与是否截断）。CSV 带 UTF-8 BOM，Excel 双击不乱码。
 
 ## 服务端裁决规则（与前端镜像，服务端为准）

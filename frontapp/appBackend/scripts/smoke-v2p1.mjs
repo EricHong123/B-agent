@@ -22,6 +22,9 @@ async function register(phone, pin) {
   if (!v.data?.token) throw new Error(`register(${phone}) 失败: ${JSON.stringify(v.data)}`)
   const t = v.data.token
   await j(`${B}/auth/guardian`, { method: 'POST', headers: auth(t), body: JSON.stringify({ pin }) })
+  // 确定性测试夹具：全年每天开放，避免周末/运行时区阻断训练与课题结算。
+  const controls = await j(`${B}/controls`, { method: 'PUT', headers: auth(t), body: JSON.stringify({ controls: { curfewEnabled: false, weeklyDays: [0, 1, 2, 3, 4, 5, 6] } }) })
+  if (!controls.data?.ok) throw new Error(`register(${phone}) controls=${JSON.stringify(controls.data)}`)
   return t
 }
 const lessonOrder = async (t) => (await j(`${B}/content/lessons/u1l1`, { headers: auth(t) })).data
