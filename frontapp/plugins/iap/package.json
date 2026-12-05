@@ -1,0 +1,10 @@
+{
+  "name": "@lezhi/iap",
+  "version": "0.1.0",
+  "description": "乐智乐学原生壳硬能力插件：Google Play 应用内购买（会员订阅/装扮买断）。儿童端零支付入口，仅家长账号内调用（PRD P06/合规红线）。生产发放会员权益前必须由服务端验签 receipt/token（见 LezhiIapPlugin 内 TODO）。",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+/* ops.css — 运营管理平台后台样式（v1.13.0；与儿童 App 明亮风格完全分离的后台风） */
+.ops-login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #171c2b; }
+.ops-login-card { width: 340px; background: #fff; border-radius: 14px; padding: 28px 26px; }
+.ops-login-card h2 { margin: 0 0 4px; font-size: 18px; }
+.ops-login-card .sub { font-size: 12px; color: #889; margin-bottom: 16px; }
+.ops-field { margin-bottom: 12px; }
+.ops-field label { display: block; font-size: 12px; font-weight: 700; color: #556; margin-bottom: 4px; }
+.ops-input { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1.5px solid #dfe3ee; border-radius: 9px; font-size: 14px; }
+.ops-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 16px; border: none; border-radius: 9px; background: #2f6bff; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ops-btn.ghost { background: #eef1f8; color: #445; }
+.ops-btn.danger { background: #ffe9e9; color: #c33; }
+.ops-btn:disabled { opacity: .55; cursor: default; }
+.ops-err { color: #c33; font-size: 12px; margin-top: 8px; }
+
+.ops-layout { display: flex; min-height: 100vh; background: #f2f4f9; }
+.ops-side { width: 190px; background: #1f2536; color: #cdd3e0; display: flex; flex-direction: column; flex-shrink: 0; }
+.ops-logo { padding: 18px 16px 14px; font-size: 15px; font-weight: 900; color: #fff; border-bottom: 1px solid #2c3348; }
+.ops-logo small { display: block; font-size: 10px; font-weight: 400; color: #7c86a0; margin-top: 2px; }
+.ops-nav { flex: 1; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+.ops-nav a { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; color: #cdd3e0; text-decoration: none; font-size: 13px; }
+.ops-nav a:hover { background: #2a3147; }
+.ops-nav a.on { background: #2f6bff; color: #fff; font-weight: 700; }
+.ops-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ops-top { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; background: #fff; border-bottom: 1px solid #e6e9f2; }
+.ops-top .who { font-size: 13px; color: #445; }
+.ops-top .who b { margin-right: 6px; }
+.ops-content { padding: 18px 20px; min-width: 0; }
+.ops-h { font-size: 16px; font-weight: 900; margin: 0 0 12px; color: #223; }
+.ops-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ops-card { background: #fff; border-radius: 12px; padding: 14px 16px; }
+.ops-card .num { font-size: 22px; font-weight: 900; color: #223; }
+.ops-card .lab { font-size: 11px; color: #889; margin-top: 2px; }
+.ops-panel { background: #fff; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.ops-panel h3 { margin: 0 0 10px; font-size: 14px; }
+table.ops-tb { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.ops-tb th { text-align: left; color: #889; font-weight: 700; padding: 7px 8px; border-bottom: 1.5px solid #eef0f6; white-space: nowrap; }
+table.ops-tb td { padding: 7px 8px; border-bottom: 1px solid #f2f4f9; color: #334; }
+table.ops-tb tr:hover td { background: #f8faff; }
+.ops-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.ops-tag.green { background: #e4f7ee; color: #1f9d6b; }
+.ops-tag.gray { background: #eef0f6; color: #778; }
+.ops-tag.red { background: #ffe9e9; color: #c33; }
+.ops-tag.blue { background: #e8f0ff; color: #2f6bff; }
+.ops-pager { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: #778; }
+.ops-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.ops-form .ops-field { margin-bottom: 0; }
+.ops-form .ops-input { width: auto; min-width: 110px; }
+.ops-note { font-size: 11.5px; color: #889; margin-top: 8px; line-height: 1.6; }
+.ops-banner { background: #fff4e0; border: 1.5px solid #ffd98a; color: #8a5b00; border-radius: 10px; padding: 8px 14px; font-size: 12.5px; margin-bottom: 12px; }

@@ -1,0 +1,32 @@
+{
+  "name": "lezhi-lelexue-frontapp",
+  "private": true,
+  "version": "1.15.1",
+  "type": "module",
+  "description": "乐智乐学 MVP 前端原型（Vue 3 + TypeScript + Vite）—— 实现 plans/lezhi-lelexue-mvp-prd.md 的儿童端 C01-C10 与家长端 P01-P08",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "icons": "node scripts/gen-icons.mjs",
+    "build:app": "BUILD_TARGET=capacitor vite build --base=./ && cap sync android",
+    "android:open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.3.7",
+    "@capacitor/core": "^8.3.7",
+    "@lezhi/usage-guard": "file:plugins/usage-guard",
+    "@lezhi/iap": "file:plugins/iap",
+    "@lezhi/push": "file:plugins/push",
+    "vue": "^3.4.27",
+    "vue-router": "^4.3.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.3.7",
+    "@vitejs/plugin-vue": "^5.0.4",
+    "sharp": "^0.35.6",
+    "typescript": "^5.4.5",
+    "vite": "^5.2.11",
+    "vite-plugin-pwa": "^2.0.0"
+  }
+}

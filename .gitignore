@@ -64,6 +64,9 @@ dist/
 # Frontend
 .env.local
 .env.*.local
+# e2e 编译产物与可选测试依赖（jsdom 不入仓库）
+frontapp/node_modules/
+.tmp-e2e/
 
 # OS
 Thumbs.db

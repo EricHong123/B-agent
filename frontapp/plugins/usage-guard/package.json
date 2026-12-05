@@ -1,0 +1,10 @@
+{
+  "name": "@lezhi/usage-guard",
+  "version": "0.1.0",
+  "description": "乐智乐学原生壳硬能力插件：单次/日累计/宵禁强制拦截（PRD §2.3 桥接表、§3.1 参数）。计量在原生生命周期内完成，WebView 崩溃/被杀不影响计费与拦截。",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}
